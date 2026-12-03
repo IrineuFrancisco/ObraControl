@@ -429,6 +429,320 @@ window.ObraStore = {
     };
   },
 
+  // =========================================================================
+  // LEVANTAMENTO DE MATERIAIS (DO BALDRAME PARA CIMA) & PREVISÃO FINANCEIRA
+  // =========================================================================
+  getDefaultMaterialSurvey() {
+    return {
+      title: "Levantamento de Materiais — Do Baldrame para Cima",
+      obraName: "Obra: Irineu e Mayara",
+      premises: [
+        "Sem laje",
+        "Aço e tijolos já disponíveis",
+        "Fundação e baldrame fora do levantamento"
+      ],
+      cementBreakdown: [
+        { id: "cim-paredes", label: "Assentamento das paredes", qty: 25, color: "bg-blue-600" },
+        { id: "cim-pilares", label: "Pilares e vigas de fechamento", qty: 20, color: "bg-indigo-600" },
+        { id: "cim-contrapiso", label: "Contrapiso", qty: 25, color: "bg-amber-500" },
+        { id: "cim-reboco", label: "Chapisco e reboco", qty: 30, color: "bg-emerald-600" }
+      ],
+      items: [
+        {
+          id: "mat-cimento",
+          name: "Cimento (sacos de 50 kg)",
+          spec: "Sacos de 50 kg — distribuídos em 4 frentes",
+          unit: "sc",
+          plannedMin: 100,
+          plannedMax: 100,
+          defaultUnitPrice: 39.50,
+          stage: "Estrutura e Alvenaria",
+          keywords: ["cimento"]
+        },
+        {
+          id: "mat-cal",
+          name: "Cal Hidratada (sacos de 20 kg)",
+          spec: "Aproximadamente 40 sacos de 20 kg",
+          unit: "sc",
+          plannedMin: 40,
+          plannedMax: 40,
+          defaultUnitPrice: 16.50,
+          stage: "Estrutura e Alvenaria",
+          keywords: ["cal hidratada", "cal ch", "cal "]
+        },
+        {
+          id: "mat-areia",
+          name: "Areia Média",
+          spec: "Faixa prevista: 8 a 10 m³",
+          unit: "m³",
+          plannedMin: 8,
+          plannedMax: 10,
+          defaultUnitPrice: 155.00,
+          stage: "Estrutura e Alvenaria",
+          keywords: ["areia"]
+        },
+        {
+          id: "mat-pedra",
+          name: "Pedra Britada",
+          spec: "Faixa prevista: 4 a 6 m³",
+          unit: "m³",
+          plannedMin: 4,
+          plannedMax: 6,
+          defaultUnitPrice: 167.50,
+          stage: "Estrutura e Alvenaria",
+          keywords: ["brita", "pedra britada", "pedra "]
+        },
+        {
+          id: "mat-contrapiso",
+          name: "Contrapiso Usinado (5 cm)",
+          spec: "Espessura de 5 cm — aproximadamente 4,5 m³",
+          unit: "m³",
+          plannedMin: 4.5,
+          plannedMax: 4.5,
+          defaultUnitPrice: 430.00,
+          stage: "Acabamento e Piso",
+          keywords: ["contrapiso", "concreto usinado"]
+        },
+        {
+          id: "mat-piso",
+          name: "Piso / Revestimento (com sobra)",
+          spec: "Aproximadamente 175 m² conforme projeto",
+          unit: "m²",
+          plannedMin: 175,
+          plannedMax: 175,
+          defaultUnitPrice: 48.00,
+          stage: "Acabamento e Piso",
+          keywords: ["piso", "revestimento", "porcelanato", "ceramica", "cerâmica"]
+        },
+        {
+          id: "mat-argamassa",
+          name: "Argamassa Colante (sacos de 20 kg)",
+          spec: "Para revestimento — aproximadamente 60 sacos de 20 kg",
+          unit: "sc",
+          plannedMin: 60,
+          plannedMax: 60,
+          defaultUnitPrice: 28.00,
+          stage: "Acabamento e Piso",
+          keywords: ["argamassa", "ac-ii", "ac-iii", "ac2", "ac3", "cola piso"]
+        }
+      ]
+    };
+  },
+
+  getMaterialSurveyConfig() {
+    const defaults = this.getDefaultMaterialSurvey();
+    const info = this.state.projectInfo || {};
+    const saved = info.materialSurvey || {};
+    const customPrices = saved.customPrices || {};
+    const customQuantities = saved.customQuantities || {};
+
+    return {
+      ...defaults,
+      ...saved,
+      items: defaults.items.map(item => ({
+        ...item,
+        customUnitPrice: customPrices[item.id] !== undefined ? Number(customPrices[item.id]) : null,
+        plannedMax: customQuantities[item.id]?.max !== undefined ? Number(customQuantities[item.id].max) : item.plannedMax,
+        plannedMin: customQuantities[item.id]?.min !== undefined ? Number(customQuantities[item.id].min) : item.plannedMin
+      }))
+    };
+  },
+
+  updateMaterialSurveyPrice(itemId, newPrice) {
+    const info = this.state.projectInfo || {};
+    const saved = info.materialSurvey || {};
+    const customPrices = { ...(saved.customPrices || {}) };
+    const val = parseFloat(newPrice);
+    if (!isNaN(val) && val >= 0) {
+      customPrices[itemId] = val;
+    } else {
+      delete customPrices[itemId];
+    }
+    this.saveProjectInfo({
+      materialSurvey: {
+        ...saved,
+        customPrices
+      }
+    });
+  },
+
+  extractMaterialContribution(purchase, surveyItem) {
+    const itemText = String(purchase.item || "").toLowerCase();
+    const fullText = `${purchase.item || ""} ${purchase.notes || ""}`.toLowerCase();
+    const unit = String(purchase.unit || "").toLowerCase();
+    const qty = Number(purchase.quantity || 0);
+    const total = Number(purchase.totalPrice || 0);
+
+    // Faz o cruzamento exclusivamente pelo nome do item comprado (evita falso positivo quando `notes` cita outro item da mesma NF-e)
+    let matched = false;
+    if (surveyItem.id === "mat-cal") {
+      matched = /\bcal\b/.test(itemText) || itemText.includes("cal hidratada");
+    } else if (surveyItem.id === "mat-piso") {
+      const cleanText = itemText.replace(/contrapiso/g, "");
+      matched = surveyItem.keywords.some(k => cleanText.includes(k));
+    } else {
+      matched = surveyItem.keywords.some(k => itemText.includes(k));
+    }
+
+    if (!matched) return null;
+
+    // Caso especial 1: Compra combinada contendo Areia + Brita na mesma linha
+    const hasAreia = itemText.includes("areia");
+    const hasBrita = itemText.includes("brita") || itemText.includes("pedra britada");
+    if ((surveyItem.id === "mat-areia" || surveyItem.id === "mat-pedra") && hasAreia && hasBrita) {
+      const m3Matches = [...itemText.matchAll(/(\d+(?:[.,]\d+)?)\s*m[³3]/gi)].map(m => parseFloat(m[1].replace(",", ".")));
+      if (m3Matches.length >= 2) {
+        const areiaQty = m3Matches[0];
+        const britaQty = m3Matches[1];
+        const sumQty = areiaQty + britaQty;
+        const itemQty = surveyItem.id === "mat-areia" ? areiaQty : britaQty;
+        const itemCost = sumQty > 0 ? total * (itemQty / sumQty) : total / 2;
+        return { qty: itemQty, cost: itemCost };
+      }
+      return { qty: qty / 2, cost: total / 2 };
+    }
+
+    // Caso especial 2: Areia ou Pedra comprada em toneladas (tn), mas descrição informa m³ (ex: "(2m³ / 2,880 TN)")
+    if ((surveyItem.id === "mat-areia" || surveyItem.id === "mat-pedra") && (unit === "tn" || unit === "t" || unit === "kg")) {
+      const m3Match = fullText.match(/(\d+(?:[.,]\d+)?)\s*m[³3]/i);
+      if (m3Match) {
+        return { qty: parseFloat(m3Match[1].replace(",", ".")), cost: total };
+      }
+      if (unit === "tn" || unit === "t") {
+        return { qty: Number((qty / 1.45).toFixed(2)), cost: total };
+      }
+    }
+
+    return { qty, cost: total };
+  },
+
+  getMaterialSurveyAnalysis() {
+    const config = this.getMaterialSurveyConfig();
+    const purchases = this.state.purchases || [];
+
+    let totalSpentMatched = 0;
+    let totalRemainingMinCost = 0;
+    let totalRemainingMaxCost = 0;
+    let totalForecastMinCost = 0;
+    let totalForecastMaxCost = 0;
+    let completedCount = 0;
+    let progressSum = 0;
+
+    const rows = config.items.map(item => {
+      let boughtQty = 0;
+      let spentAmount = 0;
+      const matchedPurchases = [];
+
+      purchases.forEach(p => {
+        const contrib = this.extractMaterialContribution(p, item);
+        if (contrib && contrib.qty > 0) {
+          boughtQty += contrib.qty;
+          spentAmount += contrib.cost;
+          matchedPurchases.push({
+            id: p.id,
+            date: p.date,
+            item: p.item,
+            supplier: p.supplier,
+            qty: contrib.qty,
+            cost: contrib.cost,
+            status: p.status
+          });
+        }
+      });
+
+      boughtQty = Number(boughtQty.toFixed(2));
+      spentAmount = Number(spentAmount.toFixed(2));
+
+      const avgPaidUnitPrice = boughtQty > 0 ? Number((spentAmount / boughtQty).toFixed(2)) : 0;
+      // Preço unitário usado na previsão: se o usuário editou manualmente, usa o manual;
+      // senão, se já houve compra real do material, usa o preço médio real pago; senão, usa o padrão de mercado.
+      let effectiveUnitPrice = item.defaultUnitPrice;
+      let priceSource = "Estimado";
+      if (item.customUnitPrice !== null && item.customUnitPrice >= 0) {
+        effectiveUnitPrice = item.customUnitPrice;
+        priceSource = "Manual";
+      } else if (avgPaidUnitPrice > 0) {
+        effectiveUnitPrice = avgPaidUnitPrice;
+        priceSource = "Média Real";
+      }
+
+      const remainingMin = Math.max(0, Number((item.plannedMin - boughtQty).toFixed(2)));
+      const remainingMax = Math.max(0, Number((item.plannedMax - boughtQty).toFixed(2)));
+
+      const remainingMinCost = Number((remainingMin * effectiveUnitPrice).toFixed(2));
+      const remainingMaxCost = Number((remainingMax * effectiveUnitPrice).toFixed(2));
+
+      const forecastMinCost = Number((spentAmount + remainingMinCost).toFixed(2));
+      const forecastMaxCost = Number((spentAmount + remainingMaxCost).toFixed(2));
+
+      const progressPercent = item.plannedMax > 0
+        ? Math.min(100, Number(((boughtQty / item.plannedMax) * 100).toFixed(1)))
+        : 0;
+
+      if (boughtQty >= item.plannedMin && item.plannedMin > 0) {
+        completedCount++;
+      }
+      progressSum += progressPercent;
+
+      totalSpentMatched += spentAmount;
+      totalRemainingMinCost += remainingMinCost;
+      totalRemainingMaxCost += remainingMaxCost;
+      totalForecastMinCost += forecastMinCost;
+      totalForecastMaxCost += forecastMaxCost;
+
+      return {
+        ...item,
+        boughtQty,
+        spentAmount,
+        avgPaidUnitPrice,
+        effectiveUnitPrice,
+        priceSource,
+        remainingMin,
+        remainingMax,
+        remainingMinCost,
+        remainingMaxCost,
+        forecastMinCost,
+        forecastMaxCost,
+        progressPercent,
+        matchedPurchases
+      };
+    });
+
+    // Cruzamento do detalhamento dos 100 sacos de cimento
+    const cementRow = rows.find(r => r.id === "mat-cimento") || { boughtQty: 0, effectiveUnitPrice: 39.5, remainingMax: 100, remainingMaxCost: 3950 };
+    let cementPool = cementRow.boughtQty;
+    const cementBreakdown = config.cementBreakdown.map(step => {
+      const covered = Math.min(step.qty, Math.max(0, cementPool));
+      cementPool = Math.max(0, cementPool - covered);
+      const missing = Math.max(0, Number((step.qty - covered).toFixed(2)));
+      const pct = step.qty > 0 ? Math.min(100, (covered / step.qty) * 100) : 0;
+      return {
+        ...step,
+        covered: Number(covered.toFixed(2)),
+        missing,
+        pct,
+        estMissingCost: Number((missing * cementRow.effectiveUnitPrice).toFixed(2))
+      };
+    });
+
+    const overallProgress = rows.length > 0 ? Number((progressSum / rows.length).toFixed(1)) : 0;
+
+    return {
+      config,
+      rows,
+      cementRow,
+      cementBreakdown,
+      totalSpentMatched: Number(totalSpentMatched.toFixed(2)),
+      totalRemainingMinCost: Number(totalRemainingMinCost.toFixed(2)),
+      totalRemainingMaxCost: Number(totalRemainingMaxCost.toFixed(2)),
+      totalForecastMinCost: Number(totalForecastMinCost.toFixed(2)),
+      totalForecastMaxCost: Number(totalForecastMaxCost.toFixed(2)),
+      completedCount,
+      totalItems: rows.length,
+      overallProgress
+    };
+  },
+
   getLaborSummary() {
     const labor = this.state.labor || [];
     const budgets = this.state.budgets || [];

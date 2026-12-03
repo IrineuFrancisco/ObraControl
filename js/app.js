@@ -10,7 +10,8 @@ window.ObraApp = {
   charts: {
     categoryChart: null,
     stageChart: null,
-    laborEvolutionChart: null
+    laborEvolutionChart: null,
+    surveyFinanceChart: null
   },
 
   // Estado de Filtros e Paginação das Tabelas
@@ -82,6 +83,7 @@ window.ObraApp = {
     this.renderDashboard(summary);
     this.renderBudgetsModule(summary);
     this.renderPurchasesModule();
+    this.renderMaterialSurveyModule();
     this.renderEquipmentsModule(summary);
     this.renderLaborModule();
     this.renderAdminModule();
@@ -1576,6 +1578,286 @@ window.ObraApp = {
   },
 
   // =========================================================================
+  // 5B. LEVANTAMENTO DE MATERIAIS (DO BALDRAME PARA CIMA) & PREVISÃO FINANCEIRA
+  // =========================================================================
+  updateSurveyItemPrice(itemId, rawValue) {
+    window.ObraStore.updateMaterialSurveyPrice(itemId, rawValue);
+    this.renderMaterialSurveyModule();
+    if (window.lucide) window.lucide.createIcons();
+  },
+
+  openPurchaseFromSurvey(itemId) {
+    const analysis = window.ObraStore.getMaterialSurveyAnalysis();
+    const row = analysis.rows.find(r => r.id === itemId);
+    if (!row) {
+      this.openPurchaseDrawer();
+      return;
+    }
+    const qtyToBuy = row.remainingMax > 0 ? row.remainingMax : row.plannedMax;
+    const unitPrice = row.effectiveUnitPrice || 0;
+    this.openPurchaseDrawer(null, {
+      date: window.ObraStore.getTodayISO(),
+      item: row.name,
+      quantity: qtyToBuy,
+      unit: row.unit,
+      unitPrice: unitPrice,
+      totalPrice: Number((qtyToBuy * unitPrice).toFixed(2)),
+      stage: row.stage || "Estrutura e Alvenaria",
+      category: "Materiais",
+      notes: `Levantamento Obra Irineu e Mayara (${row.spec})`
+    });
+  },
+
+  renderMaterialSurveyModule() {
+    const fmt = window.ObraStore.formatCurrency;
+    const analysis = window.ObraStore.getMaterialSurveyAnalysis();
+    const { rows, cementRow, cementBreakdown } = analysis;
+
+    const fmtRange = (minVal, maxVal) => (
+      Math.abs(maxVal - minVal) > 0.01 ? `${fmt(minVal)} a ${fmt(maxVal)}` : fmt(maxVal)
+    );
+
+    const fmtQty = (n) => Number(n || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+
+    // 1. KPIs Financeiros do Levantamento
+    const elTotal = document.getElementById("survey-kpi-total");
+    const elTotalRange = document.getElementById("survey-kpi-total-range");
+    const elSpent = document.getElementById("survey-kpi-spent");
+    const elSpentSub = document.getElementById("survey-kpi-spent-sub");
+    const elRem = document.getElementById("survey-kpi-remaining");
+    const elRemRange = document.getElementById("survey-kpi-remaining-range");
+    const elProg = document.getElementById("survey-kpi-progress");
+    const elProgSub = document.getElementById("survey-kpi-progress-sub");
+
+    if (elTotal) elTotal.textContent = fmt(analysis.totalForecastMaxCost);
+    if (elTotalRange) {
+      elTotalRange.textContent = Math.abs(analysis.totalForecastMaxCost - analysis.totalForecastMinCost) > 0.01
+        ? `Faixa prevista: ${fmtRange(analysis.totalForecastMinCost, analysis.totalForecastMaxCost)}`
+        : "Estimativa total dos 7 materiais";
+    }
+
+    if (elSpent) elSpent.textContent = fmt(analysis.totalSpentMatched);
+    if (elSpentSub) {
+      const pctSpent = analysis.totalForecastMaxCost > 0
+        ? ((analysis.totalSpentMatched / analysis.totalForecastMaxCost) * 100).toFixed(1)
+        : "0.0";
+      elSpentSub.textContent = `${pctSpent}% da previsão financeira já realizada`;
+    }
+
+    if (elRem) elRem.textContent = fmt(analysis.totalRemainingMaxCost);
+    if (elRemRange) {
+      elRemRange.textContent = Math.abs(analysis.totalRemainingMaxCost - analysis.totalRemainingMinCost) > 0.01
+        ? `Faixa a desembolsar: ${fmtRange(analysis.totalRemainingMinCost, analysis.totalRemainingMaxCost)}`
+        : "Previsão de desembolso restante";
+    }
+
+    if (elProg) elProg.textContent = `${analysis.overallProgress.toFixed(1)}%`;
+    if (elProgSub) elProgSub.textContent = `${analysis.completedCount} de ${analysis.totalItems} materiais atendidos`;
+
+    // 2. Detalhamento dos 100 Sacos de Cimento
+    const elCimBadge = document.getElementById("survey-cement-total-badge");
+    const elCimSub = document.getElementById("survey-cement-sub");
+    const elCimList = document.getElementById("survey-cement-breakdown");
+    const elCimCost = document.getElementById("survey-cement-remaining-cost");
+
+    if (elCimBadge) {
+      elCimBadge.textContent = `${fmtQty(cementRow.boughtQty)} / ${fmtQty(cementRow.plannedMax)} sacos`;
+    }
+    if (elCimSub) {
+      elCimSub.textContent = `Preço ref.: ${fmt(cementRow.effectiveUnitPrice)}/sc (${cementRow.priceSource}) • Faltam ${fmtQty(cementRow.remainingMax)} sacos.`;
+    }
+    if (elCimCost) {
+      elCimCost.textContent = fmt(cementRow.remainingMaxCost);
+    }
+    if (elCimList) {
+      elCimList.innerHTML = cementBreakdown.map(step => `
+        <div class="p-3 rounded-xl border border-slate-200/80 bg-slate-50/60 space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-bold text-slate-800">${step.label}</span>
+            <span class="font-mono-num font-extrabold text-slate-900">${fmtQty(step.covered)} / ${fmtQty(step.qty)} sc</span>
+          </div>
+          <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+            <div class="h-2 rounded-full ${step.color} transition-all duration-500" style="width: ${Math.min(100, step.pct)}%"></div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-500">
+            <span>${step.missing > 0 ? `Faltam ${fmtQty(step.missing)} sacos` : "✓ Etapa coberta"}</span>
+            <span class="font-mono-num font-semibold ${step.missing > 0 ? 'text-amber-700' : 'text-emerald-700'}">
+              ${step.missing > 0 ? fmt(step.estMissingCost) : "OK"}
+            </span>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    // 3. Tabela Principal de Cruzamento
+    const tbody = document.getElementById("survey-table-body");
+    const tfoot = document.getElementById("survey-table-foot");
+
+    if (tbody) {
+      tbody.innerHTML = rows.map(r => {
+        const plannedLabel = r.plannedMin !== r.plannedMax
+          ? `${fmtQty(r.plannedMin)} a ${fmtQty(r.plannedMax)} ${r.unit}`
+          : `${fmtQty(r.plannedMax)} ${r.unit}`;
+
+        const remainingLabel = r.remainingMax <= 0
+          ? "✓ Completo"
+          : (r.plannedMin !== r.plannedMax
+            ? `${fmtQty(r.remainingMin)} a ${fmtQty(r.remainingMax)} ${r.unit}`
+            : `${fmtQty(r.remainingMax)} ${r.unit}`);
+
+        const isDone = r.boughtQty >= r.plannedMin && r.plannedMin > 0;
+        const barColor = isDone ? "bg-emerald-500" : r.boughtQty > 0 ? "bg-amber-500" : "bg-slate-300";
+
+        const sourceBadge = r.priceSource === "Média Real"
+          ? `<span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">Média Real</span>`
+          : r.priceSource === "Manual"
+            ? `<span class="text-[10px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">Editado</span>`
+            : `<span class="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">Estimado</span>`;
+
+        const notesTip = r.matchedPurchases.length > 0
+          ? `<div class="text-[10px] text-emerald-700 font-semibold mt-1">${r.matchedPurchases.length} compra(s) vinculada(s)</div>`
+          : `<div class="text-[10px] text-slate-400 mt-1">Nenhuma compra registrada</div>`;
+
+        return `
+          <tr class="border-b border-slate-100 hover:bg-slate-50/80 transition-colors ${isDone ? 'bg-emerald-50/20' : ''}">
+            <td class="py-3.5 px-4">
+              <div class="text-sm font-bold text-slate-900">${r.name}</div>
+              <div class="text-[11px] text-slate-500">${r.spec}</div>
+              ${notesTip}
+            </td>
+            <td class="py-3.5 px-4 text-center text-xs font-mono-num font-bold text-slate-700 whitespace-nowrap">
+              ${plannedLabel}
+            </td>
+            <td class="py-3.5 px-4 text-center whitespace-nowrap">
+              <div class="text-xs font-mono-num font-extrabold ${r.boughtQty > 0 ? 'text-emerald-700' : 'text-slate-400'}">
+                ${fmtQty(r.boughtQty)} ${r.unit}
+              </div>
+              <div class="w-24 mx-auto h-1.5 bg-slate-200 rounded-full overflow-hidden mt-1">
+                <div class="h-1.5 rounded-full ${barColor}" style="width: ${Math.min(100, r.progressPercent)}%"></div>
+              </div>
+              <div class="text-[10px] text-slate-500 font-mono-num mt-0.5">${r.progressPercent.toFixed(0)}%</div>
+            </td>
+            <td class="py-3.5 px-4 text-center whitespace-nowrap">
+              <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold font-mono-num ${r.remainingMax <= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
+                ${remainingLabel}
+              </span>
+            </td>
+            <td class="py-3.5 px-4 text-right whitespace-nowrap">
+              <div class="flex flex-col items-end gap-1">
+                <input type="number" step="0.01" min="0" value="${r.effectiveUnitPrice.toFixed(2)}"
+                  onchange="window.ObraApp.updateSurveyItemPrice('${r.id}', this.value)"
+                  title="Edite o preço unitário para simular a previsão financeira"
+                  class="w-24 text-right px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-mono-num font-bold text-slate-900 focus:ring-2 focus:ring-amber-500 outline-none">
+                ${sourceBadge}
+              </div>
+            </td>
+            <td class="py-3.5 px-4 text-right text-xs sm:text-sm font-mono-num font-bold text-emerald-700 whitespace-nowrap">
+              ${fmt(r.spentAmount)}
+            </td>
+            <td class="py-3.5 px-4 text-right whitespace-nowrap">
+              <div class="text-xs sm:text-sm font-mono-num font-extrabold ${r.remainingMaxCost > 0 ? 'text-amber-700' : 'text-emerald-700'}">
+                ${fmt(r.remainingMaxCost)}
+              </div>
+              ${Math.abs(r.remainingMaxCost - r.remainingMinCost) > 0.01 ? `
+                <div class="text-[10px] text-slate-500 font-mono-num">mín: ${fmt(r.remainingMinCost)}</div>
+              ` : ""}
+            </td>
+            <td class="py-3.5 px-4 text-right whitespace-nowrap">
+              <button onclick="window.ObraApp.openPurchaseFromSurvey('${r.id}')"
+                class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold ${r.remainingMax > 0 ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'} transition-colors cursor-pointer">
+                <i data-lucide="shopping-cart" class="w-3.5 h-3.5"></i> Comprar
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    if (tfoot) {
+      tfoot.innerHTML = `
+        <tr class="text-xs font-bold">
+          <td colspan="5" class="py-3.5 px-4 uppercase tracking-wider text-slate-300">
+            Total Consolidado do Levantamento (Previsão Total: <span class="text-amber-400 font-mono-num">${fmtRange(analysis.totalForecastMinCost, analysis.totalForecastMaxCost)}</span>)
+          </td>
+          <td class="py-3.5 px-4 text-right font-mono-num text-emerald-400 text-sm whitespace-nowrap">
+            ${fmt(analysis.totalSpentMatched)}
+          </td>
+          <td class="py-3.5 px-4 text-right font-mono-num text-amber-400 text-sm whitespace-nowrap">
+            ${fmt(analysis.totalRemainingMaxCost)}
+          </td>
+          <td class="py-3.5 px-4"></td>
+        </tr>
+      `;
+    }
+
+    // 4. Gráfico Financeiro por Material (renderiza quando a aba estiver ativa)
+    if (this.currentTab === "levantamento") {
+      this.renderSurveyFinanceChart(analysis);
+    }
+  },
+
+  renderSurveyFinanceChart(analysis) {
+    if (typeof Chart === "undefined") return;
+    const ctx = document.getElementById("chart-survey-finance");
+    if (!ctx) return;
+
+    if (this.charts.surveyFinanceChart) {
+      this.charts.surveyFinanceChart.destroy();
+    }
+
+    const fmt = window.ObraStore.formatCurrency;
+    const labels = analysis.rows.map(r => r.name.replace(/\s*\(.*?\)/g, ""));
+    const spentData = analysis.rows.map(r => r.spentAmount);
+    const remainingData = analysis.rows.map(r => r.remainingMaxCost);
+
+    this.charts.surveyFinanceChart = new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels,
+        datasets: [
+          {
+            label: "Já Gasto (Notas Compradas)",
+            data: spentData,
+            backgroundColor: "#10b981",
+            borderRadius: 6
+          },
+          {
+            label: "Previsão Restante a Comprar",
+            data: remainingData,
+            backgroundColor: "#f59e0b",
+            borderRadius: 6
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            position: "bottom",
+            labels: { usePointStyle: true, padding: 14, font: { family: "'Inter', sans-serif", size: 11, weight: "600" } }
+          },
+          tooltip: {
+            callbacks: {
+              label: (c) => ` ${c.dataset.label}: ${fmt(c.raw || 0)}`
+            }
+          }
+        },
+        scales: {
+          x: { stacked: true },
+          y: {
+            stacked: true,
+            beginAtZero: true,
+            ticks: {
+              callback: (v) => "R$ " + Number(v).toLocaleString("pt-BR")
+            }
+          }
+        }
+      }
+    });
+  },
+
+  // =========================================================================
   // PAGINAÇÃO HELPER
   // =========================================================================
   buildPaginationHtml(currentPage, totalPages, handlerName) {
@@ -1769,25 +2051,26 @@ window.ObraApp = {
   },
 
   // --- 2. Form Compra de Material / Taxa ---
-  openPurchaseDrawer(id = null) {
+  openPurchaseDrawer(id = null, prefill = null) {
     const existing = id ? window.ObraStore.state.purchases.find(p => p.id === id) : null;
+    const today = window.ObraStore.getTodayISO();
     const item = existing || {
       id: "",
-      date: "2026-11-10",
-      item: "",
-      quantity: 1,
-      unit: "un",
-      unitPrice: "",
+      date: (prefill && prefill.date) || today,
+      item: (prefill && prefill.item) || "",
+      quantity: (prefill && prefill.quantity) || 1,
+      unit: (prefill && prefill.unit) || "un",
+      unitPrice: prefill && prefill.unitPrice !== undefined ? prefill.unitPrice : "",
       discount: 0,
-      totalPrice: 0,
-      supplier: "",
-      stage: "Fundação e Alicerce",
-      category: "Materiais",
+      totalPrice: prefill && prefill.totalPrice !== undefined ? prefill.totalPrice : 0,
+      supplier: (prefill && prefill.supplier) || "",
+      stage: (prefill && prefill.stage) || "Estrutura e Alvenaria",
+      category: (prefill && prefill.category) || "Materiais",
       paymentMethod: "PIX",
       status: "Pago",
       invoiceNumber: "",
       receiptUrl: "",
-      notes: ""
+      notes: (prefill && prefill.notes) || ""
     };
 
     const html = `

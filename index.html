@@ -77,6 +77,12 @@
         <span>Controle de Compras</span>
       </button>
 
+      <button onclick="window.ObraApp.switchTab('levantamento')" data-nav-tab="levantamento"
+        class="desktop-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 transition-all">
+        <i data-lucide="clipboard-list" class="w-4 h-4 shrink-0"></i>
+        <span>Levantamento Materiais</span>
+      </button>
+
       <button onclick="window.ObraApp.switchTab('equipamentos')" data-nav-tab="equipamentos"
         class="desktop-nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 transition-all">
         <span class="flex items-center gap-3">
@@ -901,6 +907,167 @@
       </section>
 
       <!-- ================================================================= -->
+      <!-- MÓDULO 5B: LEVANTAMENTO DE MATERIAIS (DO BALDRAME PARA CIMA)      -->
+      <!-- ================================================================= -->
+      <section data-view-section="levantamento" class="hidden space-y-5">
+        <!-- Cabeçalho do Levantamento & Premissas -->
+        <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div class="space-y-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase bg-amber-100 text-amber-900">
+                Obra: Irineu e Mayara
+              </span>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                Do Baldrame para Cima
+              </span>
+            </div>
+            <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">Levantamento de Materiais & Previsão Financeira</h2>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 font-medium">
+                <i data-lucide="check" class="w-3.5 h-3.5 text-emerald-600"></i> Sem laje
+              </span>
+              <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">
+                <i data-lucide="package-check" class="w-3.5 h-3.5 text-emerald-600"></i> Aço e tijolos já disponíveis
+              </span>
+              <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 font-medium">
+                <i data-lucide="info" class="w-3.5 h-3.5 text-blue-600"></i> Fundação e baldrame fora do levantamento
+              </span>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap shrink-0">
+            <button onclick="window.ObraApp.switchTab('compras')"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors">
+              <i data-lucide="shopping-cart" class="w-4 h-4"></i> Ver Notas Compradas
+            </button>
+            <button onclick="window.ObraApp.openPurchaseDrawer()"
+              class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-2xs transition-colors">
+              <i data-lucide="plus" class="w-4 h-4"></i> Registrar Compra
+            </button>
+          </div>
+        </div>
+
+        <!-- 4 KPIs Financeiros do Levantamento -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Previsão Total Lista</span>
+              <div class="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
+                <i data-lucide="calculator" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <div>
+              <p id="survey-kpi-total" class="text-2xl font-black font-mono-num text-slate-900 tracking-tight">R$ 0,00</p>
+              <p id="survey-kpi-total-range" class="text-[11px] text-slate-500 mt-1">Estimativa total dos 7 materiais</p>
+            </div>
+          </div>
+
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Já Comprado (Lista)</span>
+              <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <div>
+              <p id="survey-kpi-spent" class="text-2xl font-black font-mono-num text-emerald-600 tracking-tight">R$ 0,00</p>
+              <p id="survey-kpi-spent-sub" class="text-[11px] text-emerald-700 font-medium mt-1">Cruzado automaticamente das notas</p>
+            </div>
+          </div>
+
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Falta Comprar (Previsto)</span>
+              <div class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                <i data-lucide="wallet" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <div>
+              <p id="survey-kpi-remaining" class="text-2xl font-black font-mono-num text-amber-600 tracking-tight">R$ 0,00</p>
+              <p id="survey-kpi-remaining-range" class="text-[11px] text-slate-500 mt-1">Previsão de desembolso restante</p>
+            </div>
+          </div>
+
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Atendimento da Lista</span>
+              <div class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <div>
+              <p id="survey-kpi-progress" class="text-2xl font-black font-mono-num text-blue-600 tracking-tight">0.0%</p>
+              <p id="survey-kpi-progress-sub" class="text-[11px] text-slate-500 mt-1">0 de 7 itens completos</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Gráfico de Previsão Financeira + Detalhamento dos 100 Sacos de Cimento -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- Gráfico Financeiro por Material -->
+          <div class="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-4">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">Previsão Financeira por Material (Já Gasto vs. Falta Comprar)</h3>
+              <p class="text-xs text-slate-500 mt-0.5">Baseado no preço médio real das suas notas já compradas e nos valores unitários estimados abaixo.</p>
+            </div>
+            <div class="relative h-72 w-full">
+              <canvas id="chart-survey-finance"></canvas>
+            </div>
+          </div>
+
+          <!-- Detalhamento dos 100 Sacos de Cimento -->
+          <div class="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-4">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-blue-100 text-blue-800">Detalhamento Técnico</span>
+                <span id="survey-cement-total-badge" class="text-xs font-extrabold font-mono-num text-slate-800">0 / 100 sacos</span>
+              </div>
+              <h3 class="text-base font-extrabold text-slate-900 mt-1.5">Distribuição dos 100 Sacos de Cimento (50 kg)</h3>
+              <p id="survey-cement-sub" class="text-xs text-slate-500 mt-0.5">Alocação automática dos sacos já comprados por frente de serviço.</p>
+            </div>
+
+            <div id="survey-cement-breakdown" class="space-y-3 flex-1"></div>
+
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+              <span class="text-slate-600 font-medium">Previsão restante de cimento:</span>
+              <strong id="survey-cement-remaining-cost" class="font-mono-num text-amber-700 text-sm">R$ 0,00</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tabela Principal de Cruzamento: Previsto x Comprado x Falta x Previsão Financeira -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+          <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">Cruzamento Completo: Lista Prevista × Compras Realizadas</h3>
+              <p class="text-xs text-slate-500 mt-0.5">Você pode editar qualquer <strong>Preço Unit. (R$)</strong> direto na tabela para simular e refinar sua previsão financeira.</p>
+            </div>
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Atualizado em tempo real pelas Compras
+            </span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th class="py-3.5 px-4">Material Previsto</th>
+                  <th class="py-3.5 px-4 text-center">Previsto</th>
+                  <th class="py-3.5 px-4 text-center">Já Comprado</th>
+                  <th class="py-3.5 px-4 text-center">Falta Comprar</th>
+                  <th class="py-3.5 px-4 text-right">Preço Unit. (R$)</th>
+                  <th class="py-3.5 px-4 text-right">Já Gasto</th>
+                  <th class="py-3.5 px-4 text-right">Previsão Restante</th>
+                  <th class="py-3.5 px-4 text-right">Ação</th>
+                </tr>
+              </thead>
+              <tbody id="survey-table-body"></tbody>
+              <tfoot id="survey-table-foot" class="bg-slate-900 text-white"></tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
       <!-- MÓDULO 6: ÁREA DE ADMINISTRADOR MASTER (CONFIGURAÇÕES E BANCO)    -->
       <!-- Exclusivo para o usuário Master: irineufrancisco@gmail.com        -->
       <!-- ================================================================= -->
@@ -915,23 +1082,29 @@
   <!-- BARRA DE NAVEGAÇÃO INFERIOR (MOBILE-FIRST PARA CANTEIRO DE OBRAS)     -->
   <!-- ===================================================================== -->
   <nav
-    class="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 grid grid-cols-5 z-30 shadow-lg no-print">
+    class="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 grid grid-cols-6 z-30 shadow-lg no-print">
     <button onclick="window.ObraApp.switchTab('dashboard')" data-nav-tab="dashboard"
       class="mobile-nav-btn flex flex-col items-center justify-center py-2 px-1 text-amber-600 font-semibold border-t-2 border-amber-500 transition-all">
       <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
-      <span class="text-[10px] mt-0.5">Visão Geral</span>
+      <span class="text-[10px] mt-0.5">Geral</span>
     </button>
 
     <button onclick="window.ObraApp.switchTab('orcamentos')" data-nav-tab="orcamentos"
       class="mobile-nav-btn flex flex-col items-center justify-center py-2 px-1 text-slate-500 hover:text-slate-800 border-t-2 border-transparent transition-all">
       <i data-lucide="layers" class="w-5 h-5"></i>
-      <span class="text-[10px] mt-0.5">Orçamento</span>
+      <span class="text-[10px] mt-0.5">Orçam.</span>
     </button>
 
     <button onclick="window.ObraApp.switchTab('compras')" data-nav-tab="compras"
       class="mobile-nav-btn flex flex-col items-center justify-center py-2 px-1 text-slate-500 hover:text-slate-800 border-t-2 border-transparent transition-all">
       <i data-lucide="shopping-cart" class="w-5 h-5"></i>
       <span class="text-[10px] mt-0.5">Compras</span>
+    </button>
+
+    <button onclick="window.ObraApp.switchTab('levantamento')" data-nav-tab="levantamento"
+      class="mobile-nav-btn flex flex-col items-center justify-center py-2 px-1 text-slate-500 hover:text-slate-800 border-t-2 border-transparent transition-all">
+      <i data-lucide="clipboard-list" class="w-5 h-5"></i>
+      <span class="text-[10px] mt-0.5">Lista</span>
     </button>
 
     <button onclick="window.ObraApp.switchTab('equipamentos')" data-nav-tab="equipamentos"
