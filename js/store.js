@@ -243,17 +243,206 @@ window.ObraStore = {
     };
   },
 
+  getDefaultLaborSchedule() {
+    return {
+      totalContract: 56746,
+      phase1Target: 40000,
+      firstPaymentDate: "2026-11-20",
+      intervalDays: 15,
+      alertLeadDays: 4,
+      monthlyPlan: [
+        { key: "2026-11", label: "Nov/2026", min: 10000, max: 10000, target: 10000, note: "R$ 3.500 recebidos + R$ 6.500 p/ completar o mês" },
+        { key: "2026-12", label: "Dez/2026", min: 8000, max: 10000, target: 10000, note: "Previsão: R$ 8.000 a R$ 10.000 (confirmar no pagamento)" },
+        { key: "2027-01", label: "Jan/2027", min: 8000, max: 10000, target: 10000, note: "Previsão: R$ 8.000 a R$ 10.000 (confirmar no pagamento)" },
+        { key: "2027-02", label: "Fev/2027", min: 8000, max: 10000, target: 10000, note: "Previsão: R$ 8.000 a R$ 10.000 (fechamento Etapa 1)" }
+      ]
+    };
+  },
+
+  getLaborScheduleConfig() {
+    const defaults = this.getDefaultLaborSchedule();
+    const info = this.state.projectInfo || {};
+    const saved = info.laborSchedule || {};
+    const totalContract = Number(info.laborBudget || saved.totalContract || defaults.totalContract);
+    const phase1Target = Number(saved.phase1Target || defaults.phase1Target);
+    return {
+      ...defaults,
+      ...saved,
+      totalContract,
+      phase1Target: Math.min(phase1Target, totalContract),
+      finalRetention: Math.max(0, totalContract - Math.min(phase1Target, totalContract)),
+      firstPaymentDate: saved.firstPaymentDate || defaults.firstPaymentDate,
+      intervalDays: Math.max(1, Number(saved.intervalDays || defaults.intervalDays)),
+      alertLeadDays: Math.max(1, Number(saved.alertLeadDays || defaults.alertLeadDays)),
+      monthlyPlan: Array.isArray(saved.monthlyPlan) && saved.monthlyPlan.length > 0
+        ? saved.monthlyPlan
+        : defaults.monthlyPlan
+    };
+  },
+
+  addDaysISO(isoDateStr, days) {
+    if (!isoDateStr) return "";
+    const [y, m, d] = isoDateStr.split("-").map(Number);
+    const dt = new Date(y, (m || 1) - 1, d || 1);
+    dt.setDate(dt.getDate() + days);
+    const yy = dt.getFullYear();
+    const mm = String(dt.getMonth() + 1).padStart(2, "0");
+    const dd = String(dt.getDate()).padStart(2, "0");
+    return `${yy}-${mm}-${dd}`;
+  },
+
+  getTodayISO() {
+    const now = new Date();
+    const yy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    return `${yy}-${mm}-${dd}`;
+  },
+
+  getLaborScheduleAnalysis() {
+    const config = this.getLaborScheduleConfig();
+    const labor = this.state.labor || [];
+    const paidEntries = labor.filter(l => l.status === "Pago");
+    const totalPaid = paidEntries.reduce((acc, l) => acc + Number(l.totalPrice || 0), 0);
+
+    // Data de hoje no fuso local (YYYY-MM-DD)
+    const todayISO = this.getTodayISO();
+    const [ty, tm, td] = todayISO.split("-").map(Number);
+    const todayDate = new Date(ty, tm - 1, td);
+
+    // Definição das 8 parcelas quinzenais (a cada N dias a partir do 1º pagamento em 20/11/2026)
+    // 1ª parcela (20/11): R$ 3.500 | 2ª parcela (+15d): R$ 6.500 (completa R$ 10.000 de Nov)
+    // 3ª a 8ª parcelas (+15d cada): distribuem o restante da Etapa 1 (R$ 30.000 / 6 = R$ 5.000 cada)
+    const phase1 = config.phase1Target;
+    const firstAmount = Math.min(3500, phase1);
+    const secondAmount = Math.min(6500, Math.max(0, phase1 - firstAmount));
+    const remainingAfterNov = Math.max(0, phase1 - firstAmount - secondAmount);
+    const laterCount = 6;
+    const laterAmount = laterCount > 0 ? Number((remainingAfterNov / laterCount).toFixed(2)) : 0;
+
+    const installmentTemplates = [
+      { index: 1, title: "1ª Quinzena (Entrada Nov/26)", monthRef: "Nov/2026", planned: firstAmount },
+      { index: 2, title: "2ª Quinzena (Fechamento Nov/26)", monthRef: "Nov/2026", planned: secondAmount },
+      { index: 3, title: "3ª Quinzena (Dez/2026)", monthRef: "Dez/2026", planned: laterAmount },
+      { index: 4, title: "4ª Quinzena (Dez/26 - Jan/27)", monthRef: "Dez/2026", planned: laterAmount },
+      { index: 5, title: "5ª Quinzena (Jan/2027)", monthRef: "Jan/2027", planned: laterAmount },
+      { index: 6, title: "6ª Quinzena (Jan/27 - Fev/27)", monthRef: "Jan/2027", planned: laterAmount },
+      { index: 7, title: "7ª Quinzena (Fev/2027)", monthRef: "Fev/2027", planned: laterAmount },
+      { index: 8, title: "8ª Quinzena (Conclusão Etapa 1)", monthRef: "Fev/2027", planned: Number((phase1 - firstAmount - secondAmount - laterAmount * 5).toFixed(2)) }
+    ];
+
+    let remainingPaidPool = totalPaid;
+    let cumulativePlanned = 0;
+
+    const installments = installmentTemplates.map((tpl, idx) => {
+      const dueDate = this.addDaysISO(config.firstPaymentDate, idx * config.intervalDays);
+      cumulativePlanned += tpl.planned;
+
+      const allocatedPaid = Math.min(tpl.planned, Math.max(0, remainingPaidPool));
+      remainingPaidPool = Math.max(0, remainingPaidPool - allocatedPaid);
+      const remainingDue = Math.max(0, Number((tpl.planned - allocatedPaid).toFixed(2)));
+
+      const [dy, dm, dd] = dueDate.split("-").map(Number);
+      const dueObj = new Date(dy, dm - 1, dd);
+      const diffDays = Math.round((dueObj - todayDate) / (1000 * 60 * 60 * 24));
+
+      let statusCode = "SCHEDULED";
+      let statusLabel = `Em ${diffDays} dias`;
+      let alertPriority = 0; // 0 = normal, 1 = aviso breve, 2 = hoje, 3 = atrasado
+
+      if (remainingDue <= 0.01 && tpl.planned > 0) {
+        statusCode = "PAID";
+        statusLabel = "Quitada";
+      } else if (diffDays < 0) {
+        statusCode = "OVERDUE";
+        statusLabel = `Atrasada há ${Math.abs(diffDays)} dia(s)`;
+        alertPriority = 3;
+      } else if (diffDays === 0) {
+        statusCode = "DUE_TODAY";
+        statusLabel = "Vence HOJE";
+        alertPriority = 2;
+      } else if (diffDays <= config.alertLeadDays) {
+        statusCode = "DUE_SOON";
+        statusLabel = `Vence em ${diffDays} dia(s)`;
+        alertPriority = 1;
+      } else if (allocatedPaid > 0) {
+        statusCode = "PARTIAL";
+        statusLabel = `Parcial • Faltam ${diffDays}d`;
+      }
+
+      return {
+        ...tpl,
+        dueDate,
+        cumulativePlanned,
+        allocatedPaid,
+        remainingDue,
+        diffDays,
+        statusCode,
+        statusLabel,
+        alertPriority
+      };
+    });
+
+    // Próxima quinzena pendente (para alerta e destaque)
+    const nextPending = installments.find(i => i.statusCode !== "PAID") || null;
+    const urgentAlerts = installments.filter(i => i.alertPriority >= 1);
+
+    // Cruzamento mensal (Nov/2026 a Fev/2027) com pagamentos reais por mês (YYYY-MM)
+    let cumPlanMonth = 0;
+    let cumPaidMonth = 0;
+    const monthlyComparison = config.monthlyPlan.map(m => {
+      const actualMonthPaid = paidEntries
+        .filter(p => p.date && p.date.startsWith(m.key))
+        .reduce((acc, p) => acc + Number(p.totalPrice || 0), 0);
+
+      cumPlanMonth += Number(m.target || 0);
+      cumPaidMonth += actualMonthPaid;
+      const monthBalance = Math.max(0, Number(m.target || 0) - actualMonthPaid);
+      const pctMonth = m.target > 0 ? Math.min(100, (actualMonthPaid / m.target) * 100) : 0;
+
+      return {
+        ...m,
+        actualPaid: actualMonthPaid,
+        monthBalance,
+        pctMonth,
+        cumPlanned: cumPlanMonth,
+        cumPaid: cumPaidMonth
+      };
+    });
+
+    const phase1Paid = Math.min(config.phase1Target, totalPaid);
+    const phase1Remaining = Math.max(0, config.phase1Target - totalPaid);
+    const phase1Percent = config.phase1Target > 0 ? Math.min(100, (totalPaid / config.phase1Target) * 100) : 0;
+
+    return {
+      config,
+      todayISO,
+      totalPaid,
+      phase1Paid,
+      phase1Remaining,
+      phase1Percent,
+      finalRetention: config.finalRetention,
+      installments,
+      nextPending,
+      urgentAlerts,
+      monthlyComparison
+    };
+  },
+
   getLaborSummary() {
     const labor = this.state.labor || [];
     const budgets = this.state.budgets || [];
     const info = this.state.projectInfo || {};
+    const scheduleConfig = this.getLaborScheduleConfig();
 
     const budgetStagesPlanned = budgets
       .filter(b => b.category === "Mão de Obra")
       .reduce((acc, b) => acc + Number(b.plannedAmount || 0), 0);
 
     const customLaborBudget = Number(info.laborBudget || 0);
-    const totalPlanned = customLaborBudget > 0 ? customLaborBudget : budgetStagesPlanned;
+    const totalPlanned = customLaborBudget > 0
+      ? customLaborBudget
+      : (budgetStagesPlanned > 0 ? budgetStagesPlanned : scheduleConfig.totalContract);
 
     // Total de pagamentos já realizados via PIX / recibos (status === "Pago")
     const totalPaid = labor

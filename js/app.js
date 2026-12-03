@@ -6,9 +6,11 @@ window.ObraApp = {
   currentTab: "dashboard",
   budgetSubTab: "etapas", // 'etapas' | 'cotacoes'
   categoryChartType: "doughnut", // 'doughnut' | 'bar'
+  laborChartMode: "accumulated", // 'accumulated' | 'monthly'
   charts: {
     categoryChart: null,
-    stageChart: null
+    stageChart: null,
+    laborEvolutionChart: null
   },
 
   // Estado de Filtros e Paginação das Tabelas
@@ -49,13 +51,15 @@ window.ObraApp = {
       const isMasterBtn = btn.classList.contains("master-admin-only");
       const hiddenClass = (isMasterBtn && (!window.ObraDB || !window.ObraDB.isMasterAdmin())) ? " hidden" : "";
       if (btn.classList.contains("desktop-nav-btn")) {
+        const hasBetween = btn.querySelector(".equip-alert-badge, .labor-alert-badge") || isMasterBtn;
+        const alignClass = hasBetween ? "justify-between" : "gap-3";
         btn.className = (isTarget
-          ? "desktop-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold bg-amber-500 text-slate-950 shadow-sm transition-all"
-          : "desktop-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 transition-all") + (isMasterBtn ? " master-admin-only" : "") + hiddenClass;
+          ? `desktop-nav-btn w-full flex items-center ${alignClass} px-3.5 py-2.5 rounded-xl text-sm font-semibold bg-amber-500 text-slate-950 shadow-sm transition-all`
+          : `desktop-nav-btn w-full flex items-center ${alignClass} px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 transition-all`) + (isMasterBtn ? " master-admin-only" : "") + hiddenClass;
       } else if (btn.classList.contains("mobile-nav-btn")) {
         btn.className = (isTarget
-          ? "mobile-nav-btn flex flex-col items-center justify-center py-2 px-1 text-amber-600 font-semibold border-t-2 border-amber-500 transition-all"
-          : "mobile-nav-btn flex flex-col items-center justify-center py-2 px-1 text-slate-500 hover:text-slate-800 border-t-2 border-transparent transition-all") + (isMasterBtn ? " master-admin-only" : "") + hiddenClass;
+          ? "mobile-nav-btn relative flex flex-col items-center justify-center py-2 px-1 text-amber-600 font-semibold border-t-2 border-amber-500 transition-all"
+          : "mobile-nav-btn relative flex flex-col items-center justify-center py-2 px-1 text-slate-500 hover:text-slate-800 border-t-2 border-transparent transition-all") + (isMasterBtn ? " master-admin-only" : "") + hiddenClass;
       }
     });
 
@@ -122,6 +126,18 @@ window.ObraApp = {
     document.querySelectorAll(".equip-alert-badge").forEach(badge => {
       if (alertCount > 0) {
         badge.textContent = alertCount;
+        badge.classList.remove("hidden");
+      } else {
+        badge.classList.add("hidden");
+      }
+    });
+
+    // Badge de aviso de pagamento quinzenal de mão de obra no menu
+    const laborSchedule = window.ObraStore.getLaborScheduleAnalysis();
+    const laborAlertCount = laborSchedule.urgentAlerts.length;
+    document.querySelectorAll(".labor-alert-badge").forEach(badge => {
+      if (laborAlertCount > 0) {
+        badge.textContent = laborAlertCount;
         badge.classList.remove("hidden");
       } else {
         badge.classList.add("hidden");
@@ -241,6 +257,32 @@ window.ObraApp = {
         </div>
       `);
     });
+
+    // 1B. Alertas de Pagamento Quinzenal de Mão de Obra (a cada 15 dias desde 20/11)
+    const laborSchedule = window.ObraStore.getLaborScheduleAnalysis();
+    if (laborSchedule.urgentAlerts.length > 0) {
+      const next = laborSchedule.urgentAlerts[0];
+      const isUrgent = next.statusCode === "OVERDUE" || next.statusCode === "DUE_TODAY";
+      alertsHtml.push(`
+        <div class="p-3.5 rounded-xl border ${isUrgent ? 'bg-red-50 border-red-200' : 'bg-amber-50 border-amber-200'} flex items-start justify-between gap-3">
+          <div class="flex items-start gap-3">
+            <div class="p-2 rounded-lg ${isUrgent ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'} shrink-0 mt-0.5">
+              <i data-lucide="bell-ring" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-xs font-bold uppercase px-2 py-0.5 rounded-full ${isUrgent ? 'bg-red-200 text-red-900' : 'bg-amber-200 text-amber-900'}">${next.statusLabel}</span>
+                <h4 class="text-sm font-bold text-slate-900">Pagamento Quinzenal: ${next.title}</h4>
+              </div>
+              <p class="text-xs text-slate-600 mt-1">Vencimento: <strong>${window.ObraStore.formatDateBR(next.dueDate)}</strong> • Valor previsto restante: <strong class="font-mono-num text-slate-900">${fmt(next.remainingDue)}</strong> (Ciclo de ${laborSchedule.config.intervalDays} dias).</p>
+            </div>
+          </div>
+          <button onclick="window.ObraApp.switchTab('mao-de-obra')" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 shrink-0 shadow-2xs">
+            Ver Mão de Obra
+          </button>
+        </div>
+      `);
+    }
 
     // 2. Pagamentos Pendentes (Compras + Mão de Obra)
     if (summary.totalPending > 0) {
@@ -1108,6 +1150,424 @@ window.ObraApp = {
         }).join("");
       }
     }
+
+    // 5. Renderizar Cronograma Quinzenal, Avisos, Metas Mensais e Gráfico de Evolução
+    this.renderLaborScheduleAndChart();
+  },
+
+  setLaborChartMode(mode) {
+    this.laborChartMode = mode;
+    const btnAcc = document.getElementById("btn-labor-chart-acc");
+    const btnMon = document.getElementById("btn-labor-chart-monthly");
+    if (btnAcc && btnMon) {
+      if (mode === "accumulated") {
+        btnAcc.className = "px-2.5 py-1 text-xs font-semibold rounded-md bg-slate-900 text-white shadow-2xs";
+        btnMon.className = "px-2.5 py-1 text-xs font-medium rounded-md text-slate-600 hover:text-slate-900";
+      } else {
+        btnMon.className = "px-2.5 py-1 text-xs font-semibold rounded-md bg-slate-900 text-white shadow-2xs";
+        btnAcc.className = "px-2.5 py-1 text-xs font-medium rounded-md text-slate-600 hover:text-slate-900";
+      }
+    }
+    const analysis = window.ObraStore.getLaborScheduleAnalysis();
+    this.renderLaborEvolutionChart(analysis);
+  },
+
+  openLaborDrawerFromInstallment(installmentIndex) {
+    const analysis = window.ObraStore.getLaborScheduleAnalysis();
+    const inst = analysis.installments.find(i => i.index === Number(installmentIndex));
+    if (!inst) {
+      this.openLaborDrawer();
+      return;
+    }
+    // Sugere o último profissional usado na empreitada (se houver)
+    const lastWorker = (window.ObraStore.state.labor || []).find(l => l.workerName) || {};
+    this.openLaborDrawer(null, {
+      date: inst.dueDate,
+      workerName: lastWorker.workerName || "",
+      role: lastWorker.role || "Empreiteiro / Pedreiro",
+      contractType: "Empreitada",
+      quantity: 1,
+      unitRate: inst.remainingDue > 0 ? inst.remainingDue : inst.planned,
+      totalPrice: inst.remainingDue > 0 ? inst.remainingDue : inst.planned,
+      status: "Pago",
+      paymentMethod: "PIX",
+      pixKey: lastWorker.pixKey || "",
+      notes: `${inst.title} (${window.ObraStore.formatDateBR(inst.dueDate)}) — Cronograma Etapa 1`
+    });
+  },
+
+  renderLaborScheduleAndChart() {
+    const fmt = window.ObraStore.formatCurrency;
+    const fmtDate = window.ObraStore.formatDateBR;
+    const analysis = window.ObraStore.getLaborScheduleAnalysis();
+    const { config, installments, nextPending, urgentAlerts, monthlyComparison } = analysis;
+
+    // A. Banner de Aviso de Pagamento Quinzenal no topo da aba Mão de Obra
+    const bannerEl = document.getElementById("labor-schedule-alert-banner");
+    if (bannerEl) {
+      if (urgentAlerts.length > 0) {
+        const alertItem = urgentAlerts[0];
+        const isOverdue = alertItem.statusCode === "OVERDUE";
+        const isToday = alertItem.statusCode === "DUE_TODAY";
+        const bgClass = isOverdue || isToday
+          ? "bg-red-50 border-red-300 text-red-950"
+          : "bg-amber-50 border-amber-300 text-amber-950";
+        const iconBg = isOverdue || isToday
+          ? "bg-red-100 text-red-700"
+          : "bg-amber-100 text-amber-700";
+        const badgeCls = isOverdue || isToday
+          ? "bg-red-600 text-white"
+          : "bg-amber-500 text-slate-950";
+
+        bannerEl.innerHTML = `
+          <div class="p-4 rounded-2xl border-2 ${bgClass} shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-3">
+              <div class="w-10 h-10 rounded-xl ${iconBg} flex items-center justify-center shrink-0 mt-0.5">
+                <i data-lucide="bell-ring" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${badgeCls}">
+                    ${isOverdue ? "Aviso: Pagamento Atrasado" : isToday ? "Aviso: Pagamento Hoje!" : "Aviso de Próximo Pagamento"}
+                  </span>
+                  <span class="text-xs font-bold font-mono-num">${alertItem.statusLabel}</span>
+                </div>
+                <h3 class="text-sm sm:text-base font-extrabold mt-1">
+                  ${alertItem.title} — Data prevista: ${fmtDate(alertItem.dueDate)} • Valor previsto: <span class="font-mono-num">${fmt(alertItem.remainingDue)}</span>
+                </h3>
+                <p class="text-xs opacity-80 mt-0.5">
+                  Ciclo automático a cada <strong>${config.intervalDays} dias</strong> a partir do 1º pagamento em <strong>${fmtDate(config.firstPaymentDate)}</strong>. Efetue o PIX e anexe o comprovante para dar baixa automática.
+                </p>
+              </div>
+            </div>
+            <button onclick="window.ObraApp.openLaborDrawerFromInstallment(${alertItem.index})"
+              class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-slate-900 hover:bg-slate-800 text-white shadow-sm shrink-0 cursor-pointer">
+              <i data-lucide="zap" class="w-4 h-4 text-amber-400"></i> Registrar PIX Agora
+            </button>
+          </div>
+        `;
+      } else if (nextPending) {
+        bannerEl.innerHTML = `
+          <div class="p-3.5 rounded-2xl border border-blue-200 bg-blue-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+                <i data-lucide="calendar-check" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <p class="text-xs sm:text-sm font-bold text-slate-900">
+                  Cronograma em dia! Próximo pagamento quinzenal: <span class="text-blue-700">${fmtDate(nextPending.dueDate)}</span> (${nextPending.statusLabel})
+                </p>
+                <p class="text-[11px] text-slate-600">
+                  ${nextPending.title} • Previsto: <strong class="font-mono-num">${fmt(nextPending.remainingDue)}</strong> (Ciclo a cada ${config.intervalDays} dias desde ${fmtDate(config.firstPaymentDate)})
+                </p>
+              </div>
+            </div>
+            <button onclick="window.ObraApp.openLaborDrawerFromInstallment(${nextPending.index})"
+              class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 shadow-2xs shrink-0 cursor-pointer">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Adiantar PIX
+            </button>
+          </div>
+        `;
+      } else {
+        bannerEl.innerHTML = `
+          <div class="p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <i data-lucide="award" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <p class="text-sm font-extrabold text-emerald-900">Etapa 1 (${fmt(config.phase1Target)}) 100% quitada!</p>
+              <p class="text-xs text-emerald-700">Saldo reservado para a etapa final da obra: <strong>${fmt(analysis.finalRetention)}</strong>.</p>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    // B. Resumo Etapa 1 vs Reserva Final
+    const elPhaseSub = document.getElementById("labor-phase-subtitle");
+    const elPhase1Sum = document.getElementById("labor-phase1-summary");
+    const elPhase1Bar = document.getElementById("labor-phase1-bar");
+    const elPhase1Rem = document.getElementById("labor-phase1-remaining");
+    const elFinalRet = document.getElementById("labor-final-retention");
+    const elIntervalPill = document.getElementById("labor-schedule-interval-pill");
+    const elNextChip = document.getElementById("labor-next-due-chip");
+
+    if (elPhaseSub) {
+      elPhaseSub.textContent = `Etapa 1: ${fmt(config.phase1Target)} (Nov/26 a Fev/27) • Saldo Final Retido: ${fmt(analysis.finalRetention)}`;
+    }
+    if (elPhase1Sum) {
+      elPhase1Sum.textContent = `${fmt(analysis.phase1Paid)} / ${fmt(config.phase1Target)} (${analysis.phase1Percent.toFixed(1)}%)`;
+    }
+    if (elPhase1Bar) {
+      elPhase1Bar.style.width = `${Math.min(100, analysis.phase1Percent)}%`;
+    }
+    if (elPhase1Rem) {
+      elPhase1Rem.textContent = fmt(analysis.phase1Remaining);
+    }
+    if (elFinalRet) {
+      elFinalRet.textContent = fmt(analysis.finalRetention);
+    }
+    if (elIntervalPill) {
+      elIntervalPill.textContent = `Início: ${fmtDate(config.firstPaymentDate)} • Ciclo ${config.intervalDays}d`;
+    }
+    if (elNextChip) {
+      if (nextPending) {
+        const chipColor = nextPending.alertPriority >= 2
+          ? "bg-red-100 text-red-800 border-red-200"
+          : nextPending.alertPriority === 1
+            ? "bg-amber-100 text-amber-900 border-amber-300"
+            : "bg-blue-50 text-blue-800 border-blue-200";
+        elNextChip.innerHTML = `
+          <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border ${chipColor}">
+            <i data-lucide="clock" class="w-3.5 h-3.5"></i>
+            Próximo: ${fmtDate(nextPending.dueDate)} (${nextPending.statusLabel})
+          </span>
+        `;
+      } else {
+        elNextChip.innerHTML = `<span class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-100 text-emerald-800">✓ Etapa 1 Concluída</span>`;
+      }
+    }
+
+    // C. Cards de Metas Mensais (Nov/26 a Fev/27)
+    const monthlyEl = document.getElementById("labor-monthly-cards");
+    if (monthlyEl) {
+      monthlyEl.innerHTML = monthlyComparison.map(m => {
+        const rangeText = m.min !== m.max
+          ? `${fmt(m.min)} a ${fmt(m.max)}`
+          : fmt(m.target);
+        const isDone = m.actualPaid >= m.min && m.actualPaid > 0;
+        const barColor = isDone ? "bg-emerald-500" : m.actualPaid > 0 ? "bg-amber-500" : "bg-slate-300";
+        return `
+          <div class="p-3.5 rounded-xl border ${isDone ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200 bg-slate-50/50'} space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <span class="text-xs font-extrabold text-slate-900">${m.label}</span>
+                <span class="text-[10px] text-slate-500 block">${m.note || ""}</span>
+              </div>
+              <div class="text-right shrink-0">
+                <span class="text-[10px] font-bold uppercase text-slate-400 block">Previsto</span>
+                <span class="text-xs font-extrabold font-mono-num text-slate-800">${rangeText}</span>
+              </div>
+            </div>
+            <div class="w-full h-2 bg-slate-200/80 rounded-full overflow-hidden">
+              <div class="h-2 rounded-full ${barColor} transition-all duration-500" style="width: ${Math.min(100, m.pctMonth)}%"></div>
+            </div>
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="font-semibold text-emerald-700 font-mono-num">Pago: ${fmt(m.actualPaid)}</span>
+              <span class="font-semibold ${m.monthBalance > 0 ? 'text-amber-700' : 'text-emerald-700'} font-mono-num">
+                ${m.monthBalance > 0 ? `Falta: ${fmt(m.monthBalance)}` : "✓ Meta atingida"}
+              </span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // D. Tabela do Cronograma Quinzenal (8 parcelas a cada 15 dias)
+    const schedTbody = document.getElementById("labor-schedule-table-body");
+    if (schedTbody) {
+      schedTbody.innerHTML = installments.map(inst => {
+        let badgeHtml = "";
+        let rowBg = "";
+        if (inst.statusCode === "PAID") {
+          badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800"><span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>Quitada</span>`;
+          rowBg = "bg-emerald-50/20";
+        } else if (inst.statusCode === "OVERDUE") {
+          badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-100 text-red-800"><span class="w-1.5 h-1.5 rounded-full bg-red-600"></span>${inst.statusLabel}</span>`;
+          rowBg = "bg-red-50/40";
+        } else if (inst.statusCode === "DUE_TODAY") {
+          badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-600 text-white">${inst.statusLabel}</span>`;
+          rowBg = "bg-red-50/50";
+        } else if (inst.statusCode === "DUE_SOON") {
+          badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300"><span class="w-1.5 h-1.5 rounded-full bg-amber-600"></span>${inst.statusLabel}</span>`;
+          rowBg = "bg-amber-50/40";
+        } else if (inst.statusCode === "PARTIAL") {
+          badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800">${inst.statusLabel}</span>`;
+        } else {
+          badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">${inst.statusLabel}</span>`;
+        }
+
+        const isNext = nextPending && nextPending.index === inst.index;
+        return `
+          <tr class="border-b border-slate-100 hover:bg-slate-50/80 transition-colors ${rowBg}">
+            <td class="py-3 px-4">
+              <div class="flex items-center gap-2">
+                <span class="w-6 h-6 rounded-lg ${inst.statusCode === 'PAID' ? 'bg-emerald-100 text-emerald-700' : isNext ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 text-slate-600'} text-xs font-extrabold flex items-center justify-center shrink-0">${inst.index}</span>
+                <div>
+                  <div class="text-xs sm:text-sm font-bold text-slate-900">${inst.title}</div>
+                  <div class="text-[11px] text-slate-500">Ref.: ${inst.monthRef} • Acumulado previsto: <span class="font-mono-num">${fmt(inst.cumulativePlanned)}</span></div>
+                </div>
+              </div>
+            </td>
+            <td class="py-3 px-4 text-xs font-mono-num font-bold text-slate-800 whitespace-nowrap">
+              ${fmtDate(inst.dueDate)}
+            </td>
+            <td class="py-3 px-4 text-right text-xs font-mono-num font-semibold text-slate-700 whitespace-nowrap">
+              ${fmt(inst.planned)}
+            </td>
+            <td class="py-3 px-4 text-right text-xs font-mono-num font-bold text-emerald-700 whitespace-nowrap">
+              ${fmt(inst.allocatedPaid)}
+            </td>
+            <td class="py-3 px-4 text-right text-xs font-mono-num font-extrabold ${inst.remainingDue > 0 ? 'text-amber-700' : 'text-emerald-700'} whitespace-nowrap">
+              ${fmt(inst.remainingDue)}
+            </td>
+            <td class="py-3 px-4 text-center whitespace-nowrap">
+              ${badgeHtml}
+            </td>
+            <td class="py-3 px-4 text-right whitespace-nowrap">
+              ${inst.statusCode === "PAID" ? `
+                <span class="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+                  <i data-lucide="check-circle-2" class="w-4 h-4"></i> Pago
+                </span>
+              ` : `
+                <button onclick="window.ObraApp.openLaborDrawerFromInstallment(${inst.index})"
+                  class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold ${isNext ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-2xs' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'} transition-colors cursor-pointer">
+                  <i data-lucide="zap" class="w-3.5 h-3.5"></i> Lançar PIX
+                </button>
+              `}
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // E. Renderizar Gráfico de Evolução (apenas quando a aba Mão de Obra estiver ativa)
+    if (this.currentTab === "mao-de-obra") {
+      this.renderLaborEvolutionChart(analysis);
+    }
+  },
+
+  renderLaborEvolutionChart(analysis) {
+    if (typeof Chart === "undefined") return;
+    const ctx = document.getElementById("chart-labor-evolution");
+    if (!ctx) return;
+
+    if (this.charts.laborEvolutionChart) {
+      this.charts.laborEvolutionChart.destroy();
+    }
+
+    const fmt = window.ObraStore.formatCurrency;
+    const fmtDate = window.ObraStore.formatDateBR;
+
+    if (this.laborChartMode === "accumulated") {
+      // Evolução Acumulada Quinzenal (Previsto vs Realizado)
+      const labels = analysis.installments.map(i => fmtDate(i.dueDate).slice(0, 5));
+      const plannedAcc = analysis.installments.map(i => i.cumulativePlanned);
+
+      let runningPaid = 0;
+      const paidAcc = analysis.installments.map(i => {
+        runningPaid += i.allocatedPaid;
+        return Number(runningPaid.toFixed(2));
+      });
+
+      this.charts.laborEvolutionChart = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Previsto Acumulado (Etapa 1)",
+              data: plannedAcc,
+              borderColor: "#64748b",
+              backgroundColor: "rgba(100, 116, 139, 0.08)",
+              borderWidth: 2,
+              borderDash: [6, 4],
+              pointRadius: 4,
+              pointBackgroundColor: "#64748b",
+              tension: 0.25,
+              fill: true
+            },
+            {
+              label: "Realizado Acumulado (PIX Pago)",
+              data: paidAcc,
+              borderColor: "#10b981",
+              backgroundColor: "rgba(16, 185, 129, 0.16)",
+              borderWidth: 3,
+              pointRadius: 5,
+              pointBackgroundColor: "#10b981",
+              tension: 0.25,
+              fill: true
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: {
+              position: "bottom",
+              labels: { usePointStyle: true, padding: 14, font: { family: "'Inter', sans-serif", size: 11, weight: "600" } }
+            },
+            tooltip: {
+              callbacks: {
+                label: (c) => ` ${c.dataset.label}: ${fmt(c.raw || 0)}`
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              suggestedMax: analysis.config.phase1Target,
+              ticks: {
+                callback: (v) => "R$ " + Number(v).toLocaleString("pt-BR")
+              }
+            }
+          }
+        }
+      });
+    } else {
+      // Comparativo Mensal (Nov/26 a Fev/27): Previsto vs Realizado no Mês
+      const labels = analysis.monthlyComparison.map(m => m.label);
+      const plannedMonthly = analysis.monthlyComparison.map(m => m.target);
+      const paidMonthly = analysis.monthlyComparison.map(m => m.actualPaid);
+
+      this.charts.laborEvolutionChart = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Previsto no Mês",
+              data: plannedMonthly,
+              backgroundColor: "#cbd5e1",
+              borderRadius: 6,
+              barPercentage: 0.72
+            },
+            {
+              label: "Já Pago no Mês (PIX)",
+              data: paidMonthly,
+              backgroundColor: "#10b981",
+              borderRadius: 6,
+              barPercentage: 0.72
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: "bottom",
+              labels: { usePointStyle: true, padding: 14, font: { family: "'Inter', sans-serif", size: 11, weight: "600" } }
+            },
+            tooltip: {
+              callbacks: {
+                label: (c) => ` ${c.dataset.label}: ${fmt(c.raw || 0)}`
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              ticks: {
+                callback: (v) => "R$ " + Number(v).toLocaleString("pt-BR")
+              }
+            }
+          }
+        }
+      });
+    }
   },
 
   toggleLaborPaid(id) {
@@ -1649,25 +2109,25 @@ window.ObraApp = {
   },
 
   // --- 4. Form Mão de Obra & Comprovante PIX ---
-  openLaborDrawer(id = null) {
+  openLaborDrawer(id = null, prefill = null) {
     const existing = id ? window.ObraStore.state.labor.find(l => l.id === id) : null;
-    const today = new Date().toISOString().split("T")[0];
+    const today = window.ObraStore.getTodayISO();
     const defaultStage = (window.ObraStore.state.budgets && window.ObraStore.state.budgets[0]?.stage) || "Estrutura e Alvenaria";
     const item = existing || {
       id: "",
-      date: today,
-      workerName: "",
-      role: "Pedreiro",
-      contractType: "Diária",
-      quantity: 1,
-      unitRate: "",
-      totalPrice: 0,
-      stage: defaultStage,
-      status: "Pago",
-      paymentMethod: "PIX",
-      pixKey: "",
+      date: (prefill && prefill.date) || today,
+      workerName: (prefill && prefill.workerName) || "",
+      role: (prefill && prefill.role) || "Pedreiro",
+      contractType: (prefill && prefill.contractType) || "Empreitada",
+      quantity: (prefill && prefill.quantity) || 1,
+      unitRate: prefill && prefill.unitRate !== undefined ? prefill.unitRate : "",
+      totalPrice: prefill && prefill.totalPrice !== undefined ? prefill.totalPrice : 0,
+      stage: (prefill && prefill.stage) || defaultStage,
+      status: (prefill && prefill.status) || "Pago",
+      paymentMethod: (prefill && prefill.paymentMethod) || "PIX",
+      pixKey: (prefill && prefill.pixKey) || "",
       receiptUrl: "",
-      notes: ""
+      notes: (prefill && prefill.notes) || ""
     };
 
     const isPaid = item.status === "Pago";
@@ -1854,49 +2314,69 @@ window.ObraApp = {
   },
 
   openLaborBudgetDrawer() {
-    const info = window.ObraStore.state.projectInfo || {};
     const laborSummary = window.ObraStore.getLaborSummary();
+    const schedConfig = window.ObraStore.getLaborScheduleConfig();
     const fmt = window.ObraStore.formatCurrency;
-    const currentBudget = Number(info.laborBudget || 0) > 0 ? info.laborBudget : "";
 
     const html = `
       <form onsubmit="window.ObraApp.submitLaborBudgetForm(event)" class="space-y-4">
         <div class="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2">
           <div class="flex items-center gap-2 text-amber-900 font-bold text-sm">
             <i data-lucide="target" class="w-4 h-4 text-amber-600"></i>
-            <span>Orçamento Total Previsto para Mão de Obra</span>
+            <span>Contrato Total & Cronograma Quinzenal</span>
           </div>
           <p class="text-xs text-slate-600 leading-relaxed">
-            Defina o teto orçamentário destinado para pedreiros, ajudantes, carpinteiros, serralheiros e equipe. O sistema usará este valor para calcular o saldo restante e o percentual consumido com os pagamentos PIX.
+            Configure o valor total fechado da obra, a meta da Etapa 1 (4 meses) e a data do 1º pagamento para o sistema gerar os avisos automáticos a cada 15 dias e o gráfico de evolução.
           </p>
         </div>
 
-        <div>
-          <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Valor do Orçamento Total de Mão de Obra (R$) *</label>
-          <input type="number" step="0.01" min="0" name="laborBudget" required value="${currentBudget}" placeholder="Ex: 85000.00" class="w-full px-3.5 py-3 rounded-xl border-2 border-amber-400 bg-white text-base font-extrabold font-mono-num text-slate-900 outline-none focus:ring-2 focus:ring-amber-500">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Contrato Total da Obra (R$) *</label>
+            <input type="number" step="0.01" min="0" name="laborBudget" required value="${schedConfig.totalContract}" placeholder="Ex: 56746.00" class="w-full px-3.5 py-2.5 rounded-xl border-2 border-amber-400 bg-white text-sm font-extrabold font-mono-num text-slate-900 outline-none focus:ring-2 focus:ring-amber-500">
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Meta Etapa 1 — 4 Meses (R$) *</label>
+            <input type="number" step="0.01" min="0" name="phase1Target" required value="${schedConfig.phase1Target}" placeholder="Ex: 40000.00" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-bold font-mono-num text-slate-900 outline-none focus:ring-2 focus:ring-amber-500">
+          </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Data do 1º Pagamento *</label>
+            <input type="date" name="firstPaymentDate" required value="${schedConfig.firstPaymentDate}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-mono-num outline-none focus:ring-2 focus:ring-amber-500">
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Aviso a cada quantos dias? *</label>
+            <input type="number" min="1" max="60" name="intervalDays" required value="${schedConfig.intervalDays}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-mono-num outline-none focus:ring-2 focus:ring-amber-500">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
           <div>
             <span class="text-slate-500 block">Total já Pago:</span>
             <strong class="text-emerald-700 font-mono-num text-sm">${fmt(laborSummary.totalPaid)}</strong>
           </div>
           <div>
-            <span class="text-slate-500 block">Total Pendente:</span>
-            <strong class="text-amber-700 font-mono-num text-sm">${fmt(laborSummary.totalPending)}</strong>
+            <span class="text-slate-500 block">Restante Total:</span>
+            <strong class="text-amber-700 font-mono-num text-sm">${fmt(laborSummary.remainingToPay)}</strong>
+          </div>
+          <div>
+            <span class="text-slate-500 block">Retido Final:</span>
+            <strong class="text-indigo-700 font-mono-num text-sm">${fmt(schedConfig.finalRetention)}</strong>
           </div>
         </div>
 
         <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
           <button type="button" onclick="window.ObraApp.closeDrawer()" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancelar</button>
-          <button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm">Salvar Meta Orçamentária</button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm">Salvar Cronograma</button>
         </div>
       </form>
     `;
 
     this.openDrawer(
-      "Orçamento Total de Mão de Obra",
-      "Defina ou ajuste o valor total previsto para a equipe da obra.",
+      "Contrato & Cronograma de Mão de Obra",
+      "Ajuste o valor total, etapa inicial e ciclo de avisos quinzenais.",
       html
     );
   },
@@ -1904,8 +2384,22 @@ window.ObraApp = {
   submitLaborBudgetForm(e) {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const budgetVal = parseFloat(fd.get("laborBudget")) || 0;
-    window.ObraStore.saveProjectInfo({ laborBudget: budgetVal });
+    const budgetVal = parseFloat(fd.get("laborBudget")) || 56746;
+    const phase1Target = parseFloat(fd.get("phase1Target")) || 40000;
+    const firstPaymentDate = fd.get("firstPaymentDate") || "2026-11-20";
+    const intervalDays = parseInt(fd.get("intervalDays"), 10) || 15;
+    const currentSched = window.ObraStore.getLaborScheduleConfig();
+
+    window.ObraStore.saveProjectInfo({
+      laborBudget: budgetVal,
+      laborSchedule: {
+        ...currentSched,
+        totalContract: budgetVal,
+        phase1Target,
+        firstPaymentDate,
+        intervalDays
+      }
+    });
     this.closeDrawer();
     this.renderAll();
   },
