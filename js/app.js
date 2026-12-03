@@ -5,6 +5,7 @@
 window.ObraApp = {
   currentTab: "dashboard",
   budgetSubTab: "etapas", // 'etapas' | 'cotacoes'
+  laborSubTab: "pagamentos", // 'pagamentos' | 'cronograma'
   categoryChartType: "doughnut", // 'doughnut' | 'bar'
   laborChartMode: "accumulated", // 'accumulated' | 'monthly'
   charts: {
@@ -27,6 +28,7 @@ window.ObraApp = {
   init() {
     window.ObraStore.init();
     this.bindGlobalEvents();
+    this.updateHeaderContext();
     this.renderAll();
     if (window.ObraDB) {
       window.ObraDB.init();
@@ -39,6 +41,7 @@ window.ObraApp = {
       if (e.key === "Escape") {
         this.closeDrawer();
         this.closeReceiptModal();
+        this.closeMobileMoreSheet();
       } else if (e.key === "ArrowLeft" && this.galleryModalIndex >= 0) {
         this.stepGalleryLightbox(-1);
       } else if (e.key === "ArrowRight" && this.galleryModalIndex >= 0) {
@@ -80,8 +83,135 @@ window.ObraApp = {
       }
     });
 
+    this.updateHeaderContext();
     this.renderAll();
     window.scrollTo({ top: 0, behavior: "smooth" });
+  },
+
+  updateHeaderContext() {
+    const map = {
+      dashboard: { badge: "Visão Geral", action: "Nova Compra" },
+      orcamentos: { badge: "Orçamentos & Cotações", action: "Nova Etapa" },
+      compras: { badge: "Controle de Compras", action: "Nova Compra" },
+      levantamento: { badge: "Levantamento Materiais", action: "Nova Compra" },
+      equipamentos: { badge: "Aluguel Equipamentos", action: "Nova Locação" },
+      "mao-de-obra": { badge: "Mão de Obra", action: "Inserir PIX" },
+      galeria: { badge: "Galeria de Fotos", action: "Enviar Fotos" },
+      admin: { badge: "Admin & Banco BD", action: "Nova Compra" }
+    };
+    const cfg = map[this.currentTab] || map.dashboard;
+    const badgeEl = document.getElementById("header-current-tab-badge");
+    const actionLabelEl = document.getElementById("header-primary-action-label");
+    if (badgeEl) badgeEl.textContent = cfg.badge;
+    if (actionLabelEl) actionLabelEl.textContent = cfg.action;
+  },
+
+  runHeaderPrimaryAction() {
+    if (this.currentTab === "mao-de-obra") return this.openLaborDrawer();
+    if (this.currentTab === "galeria") return this.openPhotoUploadDrawer();
+    if (this.currentTab === "equipamentos") return this.openEquipmentDrawer();
+    if (this.currentTab === "orcamentos") return this.openBudgetDrawer();
+    return this.openPurchaseDrawer();
+  },
+
+  openMobileMoreSheet() {
+    const el = document.getElementById("mobile-more-sheet");
+    if (el) el.classList.remove("hidden");
+    if (window.lucide) window.lucide.createIcons();
+  },
+
+  closeMobileMoreSheet() {
+    const el = document.getElementById("mobile-more-sheet");
+    if (el) el.classList.add("hidden");
+  },
+
+  switchLaborSubTab(sub) {
+    this.laborSubTab = sub;
+    const pPag = document.getElementById("labor-subpanel-pagamentos");
+    const pCro = document.getElementById("labor-subpanel-cronograma");
+    const bPag = document.getElementById("labor-subtab-btn-pagamentos");
+    const bCro = document.getElementById("labor-subtab-btn-cronograma");
+
+    if (pPag && pCro && bPag && bCro) {
+      if (sub === "pagamentos") {
+        pPag.classList.remove("hidden");
+        pCro.classList.add("hidden");
+        bPag.className = "flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-bold rounded-lg bg-slate-900 text-white shadow-2xs transition-all cursor-pointer";
+        bCro.className = "flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all cursor-pointer";
+      } else {
+        pCro.classList.remove("hidden");
+        pPag.classList.add("hidden");
+        bCro.className = "flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-bold rounded-lg bg-slate-900 text-white shadow-2xs transition-all cursor-pointer";
+        bPag.className = "flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all cursor-pointer";
+        const analysis = window.ObraStore.getLaborScheduleAnalysis();
+        this.renderLaborEvolutionChart(analysis);
+      }
+    }
+    if (window.lucide) window.lucide.createIcons();
+  },
+
+  showToast(message, type = "success") {
+    const container = document.getElementById("toast-container");
+    if (!container) return;
+    const styles = {
+      success: "bg-slate-900 text-white border-emerald-500/60",
+      error: "bg-red-950 text-red-50 border-red-500",
+      warning: "bg-amber-950 text-amber-50 border-amber-500",
+      info: "bg-slate-900 text-slate-100 border-blue-500/60"
+    };
+    const icons = {
+      success: "check-circle-2",
+      error: "alert-triangle",
+      warning: "bell-ring",
+      info: "info"
+    };
+    const iconColors = {
+      success: "text-emerald-400",
+      error: "text-red-400",
+      warning: "text-amber-400",
+      info: "text-blue-400"
+    };
+
+    const toast = document.createElement("div");
+    toast.className = `pointer-events-auto toast-enter flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-xl text-xs sm:text-sm font-semibold ${styles[type] || styles.success}`;
+    toast.innerHTML = `
+      <i data-lucide="${icons[type] || icons.success}" class="w-4 h-4 shrink-0 ${iconColors[type] || iconColors.success}"></i>
+      <span class="flex-1 leading-snug">${message}</span>
+    `;
+    container.appendChild(toast);
+    if (window.lucide) window.lucide.createIcons();
+
+    setTimeout(() => {
+      toast.style.transition = "opacity 0.25s ease, transform 0.25s ease";
+      toast.style.opacity = "0";
+      toast.style.transform = "translateY(8px)";
+      setTimeout(() => toast.remove(), 260);
+    }, 3400);
+  },
+
+  previewSelectedImages(inputEl, previewContainerId) {
+    const box = document.getElementById(previewContainerId);
+    if (!box || !inputEl || !inputEl.files) return;
+    const files = Array.from(inputEl.files);
+    if (files.length === 0) {
+      box.innerHTML = "";
+      box.classList.add("hidden");
+      return;
+    }
+    box.classList.remove("hidden");
+    box.innerHTML = `<div class="text-[11px] font-bold text-slate-600 mb-1.5">${files.length} imagem(ns) selecionada(s) para envio:</div><div class="grid grid-cols-3 sm:grid-cols-4 gap-2" id="${previewContainerId}-grid"></div>`;
+    const grid = document.getElementById(`${previewContainerId}-grid`);
+    files.slice(0, 8).forEach(file => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        if (!grid) return;
+        const wrap = document.createElement("div");
+        wrap.className = "aspect-square rounded-lg overflow-hidden border border-slate-200 bg-slate-100";
+        wrap.innerHTML = `<img src="${ev.target.result}" class="w-full h-full object-cover" />`;
+        grid.appendChild(wrap);
+      };
+      reader.readAsDataURL(file);
+    });
   },
 
   renderAll() {
@@ -1441,8 +1571,8 @@ window.ObraApp = {
       }).join("");
     }
 
-    // E. Renderizar Gráfico de Evolução (apenas quando a aba Mão de Obra estiver ativa)
-    if (this.currentTab === "mao-de-obra") {
+    // E. Renderizar Gráfico de Evolução (apenas quando a aba Mão de Obra e sub-aba Cronograma estiverem ativas)
+    if (this.currentTab === "mao-de-obra" && this.laborSubTab === "cronograma") {
       this.renderLaborEvolutionChart(analysis);
     }
   },
@@ -1592,6 +1722,7 @@ window.ObraApp = {
     window.ObraStore.updateMaterialSurveyPrice(itemId, rawValue);
     this.renderMaterialSurveyModule();
     if (window.lucide) window.lucide.createIcons();
+    this.showToast("Preço de referência atualizado e previsão recalculada.", "success");
   },
 
   openPurchaseFromSurvey(itemId) {
@@ -1661,6 +1792,25 @@ window.ObraApp = {
 
     if (elProg) elProg.textContent = `${analysis.overallProgress.toFixed(1)}%`;
     if (elProgSub) elProgSub.textContent = `${analysis.completedCount} de ${analysis.totalItems} materiais atendidos`;
+
+    // 1B. Faixa de conciliação com o total de Materiais do Dashboard
+    const elReconcil = document.getElementById("survey-dashboard-reconciliation");
+    if (elReconcil) {
+      const finSummary = window.ObraStore.getFinancialSummary();
+      const totalMaterialsDash = finSummary.byCategory?.Materiais || 0;
+      const outsideList = Math.max(0, Number((totalMaterialsDash - analysis.totalSpentMatched).toFixed(2)));
+      elReconcil.innerHTML = `
+        <div class="flex items-start gap-2.5">
+          <i data-lucide="info" class="w-4 h-4 text-blue-600 shrink-0 mt-0.5"></i>
+          <div class="text-slate-700 leading-relaxed">
+            <strong>Conciliação com o Dashboard:</strong>
+            Desta lista: <strong class="font-mono-num text-emerald-700">${fmt(analysis.totalSpentMatched)}</strong>
+            + Fora desta lista <em>(telhas, aço, tijolos, madeiras, etc.)</em>: <strong class="font-mono-num text-slate-900">${fmt(outsideList)}</strong>
+            = Total de Materiais no Dashboard: <strong class="font-mono-num text-blue-700">${fmt(totalMaterialsDash)}</strong>.
+          </div>
+        </div>
+      `;
+    }
 
     // 2. Detalhamento dos 100 Sacos de Cimento
     const elCimBadge = document.getElementById("survey-cement-total-badge");
@@ -2168,7 +2318,8 @@ window.ObraApp = {
 
         <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
           <label class="block text-xs font-bold uppercase text-slate-700">Foto da Nota Fiscal / Orçamento (Câmera ou Arquivo)</label>
-          <input type="file" id="form-purch-file" accept="image/*" capture="environment" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+          <input type="file" id="form-purch-file" accept="image/*" capture="environment" onchange="window.ObraApp.previewSelectedImages(this, 'preview-purch-file')" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+          <div id="preview-purch-file" class="hidden pt-2"></div>
           ${item.receiptUrl ? `<p class="text-[11px] text-emerald-700 font-medium">✓ Este lançamento já possui comprovante anexado (enviar outra foto irá substituí-lo).</p>` : `<p class="text-[11px] text-slate-500">Tire foto direto pelo celular no canteiro ou selecione da galeria.</p>`}
           <input type="hidden" name="receiptUrl" value="${item.receiptUrl || ""}">
         </div>
@@ -2517,7 +2668,8 @@ window.ObraApp = {
             <span>Comprovante do PIX / Demonstrativo</span>
             <span class="text-[10px] text-slate-400 font-normal">Foto da tela ou recibo</span>
           </label>
-          <input type="file" id="form-labor-receipt-file" accept="image/*" capture="environment" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer">
+          <input type="file" id="form-labor-receipt-file" accept="image/*" capture="environment" onchange="window.ObraApp.previewSelectedImages(this, 'preview-labor-file')" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer">
+          <div id="preview-labor-file" class="hidden pt-2"></div>
           <input type="hidden" name="receiptUrl" value="${item.receiptUrl || ""}">
           ${item.receiptUrl ? `
             <div class="flex items-center justify-between p-2 rounded-lg bg-emerald-50 border border-emerald-200 mt-2">
@@ -2602,6 +2754,7 @@ window.ObraApp = {
 
     this.closeDrawer();
     this.renderAll();
+    this.showToast("Pagamento de Mão de Obra salvo com sucesso!", "success");
   },
 
   openLaborBudgetDrawer() {
@@ -2693,12 +2846,14 @@ window.ObraApp = {
     });
     this.closeDrawer();
     this.renderAll();
+    this.showToast("Cronograma e meta de Mão de Obra atualizados!", "success");
   },
 
   confirmDeleteLabor(id) {
     if (confirm("Deseja remover este pagamento de mão de obra?")) {
       window.ObraStore.deleteLabor(id);
       this.renderAll();
+      this.showToast("Registro de mão de obra removido.", "info");
     }
   },
 
@@ -2875,8 +3030,9 @@ window.ObraApp = {
             <label class="block text-xs font-extrabold uppercase text-blue-900">
               Selecionar Fotos (Câmera ou Galeria — aceita várias de uma vez) *
             </label>
-            <input type="file" id="form-gallery-files" accept="image/*" multiple required
+            <input type="file" id="form-gallery-files" accept="image/*" multiple required onchange="window.ObraApp.previewSelectedImages(this, 'preview-gallery-files')"
               class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer">
+            <div id="preview-gallery-files" class="hidden pt-2"></div>
             <p class="text-[11px] text-slate-600">
               As fotos são otimizadas automaticamente para HD (~200 KB) e enviadas ao <strong>Supabase Storage</strong>.
             </p>
@@ -3003,12 +3159,14 @@ window.ObraApp = {
 
     this.closeDrawer();
     this.renderAll();
+    this.showToast(`${files.length} foto(s) enviada(s) para a Galeria da Obra!`, "success");
   },
 
   confirmDeletePhoto(id) {
     if (confirm("Deseja remover esta foto da galeria da obra?")) {
       window.ObraStore.deletePhoto(id);
       this.renderAll();
+      this.showToast("Foto removida da galeria.", "info");
     }
   },
 

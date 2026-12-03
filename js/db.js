@@ -701,12 +701,6 @@ window.ObraDB = {
         if (resEquipments.data) {
           window.ObraStore.state.equipments = resEquipments.data.map(r => this.mapRowToEquipment(r));
         }
-        if (resLabor.data) {
-          window.ObraStore.state.labor = resLabor.data.map(r => this.mapRowToLabor(r));
-        }
-        if (resPhotos && !resPhotos.error && Array.isArray(resPhotos.data)) {
-          window.ObraStore.state.photos = resPhotos.data.map(r => this.mapRowToPhoto(r));
-        }
         if (resQuotations.data && resQuotations.data.length > 0) {
           const metaRow = resQuotations.data.find(r => r.id === "__project_info__");
           if (metaRow && metaRow.prices) {
@@ -719,6 +713,21 @@ window.ObraDB = {
           if (normalRows.length > 0) {
             window.ObraStore.state.quotations = normalRows.map(r => this.mapRowToQuotation(r));
           }
+        }
+        if (resLabor.data) {
+          const laborExtras = (window.ObraStore.state.projectInfo && window.ObraStore.state.projectInfo.laborExtras) || {};
+          window.ObraStore.state.labor = resLabor.data.map(r => {
+            const mapped = this.mapRowToLabor(r);
+            const extra = laborExtras[mapped.id];
+            if (extra) {
+              if (!mapped.pixKey && extra.pixKey) mapped.pixKey = extra.pixKey;
+              if (!mapped.receiptUrl && extra.receiptUrl) mapped.receiptUrl = extra.receiptUrl;
+            }
+            return mapped;
+          });
+        }
+        if (resPhotos && !resPhotos.error && Array.isArray(resPhotos.data)) {
+          window.ObraStore.state.photos = resPhotos.data.map(r => this.mapRowToPhoto(r));
         }
         await this.purgeCloudFictitiousRows();
         await this.mergeLocalBackupUpdates();
@@ -813,7 +822,7 @@ window.ObraDB = {
         ops.push(this.client.from("obra_equipments").upsert(st.equipments.map(e => this.mapEquipmentToRow(e))));
       }
       if (st.labor && st.labor.length > 0) {
-        ops.push(this.client.from("obra_labor").upsert(st.labor.map(l => this.mapLaborToRow(l))));
+        ops.push(this.upsertLaborResilient(st.labor.map(l => this.mapLaborToRow(l))));
       }
       if (st.photos && st.photos.length > 0) {
         ops.push(this.client.from("obra_photos").upsert(st.photos.map(p => this.mapPhotoToRow(p))).then(r => r).catch(() => ({ error: null })));
@@ -850,6 +859,59 @@ window.ObraDB = {
     }
   },
 
+  // Upsert resiliente para obra_labor: funciona mesmo se as colunas pix_key / receipt_url
+  // ainda não tiverem sido criadas no Supabase (guarda extras em __project_info__ JSONB)
+  async upsertLaborResilient(rowsOrRow) {
+    const isArray = Array.isArray(rowsOrRow);
+    const list = isArray ? rowsOrRow : [rowsOrRow];
+
+    const res = await this.client.from("obra_labor").upsert(rowsOrRow);
+    if (!res.error) return res;
+
+    const msg = String(res.error.message || "").toLowerCase();
+    const isMissingColumn = msg.includes("pix_key") || msg.includes("receipt_url") || msg.includes("column") || msg.includes("schema cache");
+    if (!isMissingColumn) return res;
+
+    // Fallback automático: salva os dados principais nas colunas originais de obra_labor
+    // e guarda pixKey / receiptUrl em projectInfo.laborExtras (JSONB em obra_quotations)
+    const legacyRows = list.map(r => {
+      const clone = { ...r };
+      delete clone.pix_key;
+      delete clone.receipt_url;
+      return clone;
+    });
+
+    const retryRes = await this.client.from("obra_labor").upsert(isArray ? legacyRows : legacyRows[0]);
+    if (!retryRes.error && window.ObraStore && window.ObraStore.state) {
+      const info = window.ObraStore.state.projectInfo || {};
+      const laborExtras = { ...(info.laborExtras || {}) };
+      let changed = false;
+      list.forEach(r => {
+        if (r.pix_key || r.receipt_url) {
+          laborExtras[r.id] = {
+            pixKey: r.pix_key || "",
+            receiptUrl: r.receipt_url || ""
+          };
+          changed = true;
+        }
+      });
+      if (changed) {
+        window.ObraStore.state.projectInfo = { ...info, laborExtras };
+        window.ObraStore.saveLocalOnly();
+        await this.client.from("obra_quotations").upsert({
+          id: "__project_info__",
+          qty: "META",
+          material: "PROJECT_INFO",
+          prices: window.ObraStore.state.projectInfo,
+          winner: "",
+          status: "ACTIVE",
+          updated_at: new Date().toISOString()
+        });
+      }
+    }
+    return retryRes;
+  },
+
   // =========================================================================
   // OPERAÇÕES CRUD EM TEMPO REAL (EXECUTADAS SOMENTE SE LOGADO)
   // =========================================================================
@@ -857,7 +919,9 @@ window.ObraDB = {
     if (!this.client || !this.user || !this.isConfigured()) return;
     try {
       this.setStatus("SYNCING");
-      const { error } = await this.client.from(table).upsert(rowData);
+      const { error } = table === "obra_labor"
+        ? await this.upsertLaborResilient(rowData)
+        : await this.client.from(table).upsert(rowData);
       if (error) throw error;
       this.lastSyncAt = new Date();
       this.setStatus("CONNECTED");
@@ -873,6 +937,19 @@ window.ObraDB = {
       this.setStatus("SYNCING");
       const { error } = await this.client.from(table).delete().eq("id", id);
       if (error) throw error;
+      if (table === "obra_labor" && window.ObraStore?.state?.projectInfo?.laborExtras?.[id]) {
+        delete window.ObraStore.state.projectInfo.laborExtras[id];
+        window.ObraStore.saveLocalOnly();
+        await this.client.from("obra_quotations").upsert({
+          id: "__project_info__",
+          qty: "META",
+          material: "PROJECT_INFO",
+          prices: window.ObraStore.state.projectInfo,
+          winner: "",
+          status: "ACTIVE",
+          updated_at: new Date().toISOString()
+        });
+      }
       this.lastSyncAt = new Date();
       this.setStatus("CONNECTED");
     } catch (e) {

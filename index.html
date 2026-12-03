@@ -190,15 +190,15 @@
             <h1 id="header-project-name" class="text-sm sm:text-base font-extrabold text-slate-900 truncate">
               ObraControl Pro — Gestão de Obras
             </h1>
+            <span id="header-current-tab-badge"
+              class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-200 shrink-0">
+              Visão Geral
+            </span>
             <button onclick="window.ObraApp.openProjectInfoDrawer()"
               title="Editar Nome da Obra, Cliente e Orçamento Total"
               class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-slate-900 border border-slate-200 transition-colors shrink-0">
-              <i data-lucide="pencil" class="w-3 h-3"></i> Editar Obra
+              <i data-lucide="pencil" class="w-3 h-3"></i> <span class="hidden md:inline">Editar Obra</span>
             </button>
-            <span
-              class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
-              <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span> Em Execução
-            </span>
           </div>
           <p id="header-client-subtitle" class="text-xs text-slate-500 truncate">
             Controle Financeiro em Tempo Real • Data Base: <strong>10/11/2026</strong>
@@ -213,19 +213,15 @@
           <i data-lucide="settings" class="w-3.5 h-3.5"></i>
           <span class="hidden md:inline">Admin BD</span>
         </button>
-        <button onclick="window.ObraApp.switchTab('galeria')" title="Abrir Galeria de Fotos da Obra"
-          class="lg:hidden inline-flex items-center justify-center p-2 rounded-xl text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors">
-          <i data-lucide="camera" class="w-4 h-4"></i>
-        </button>
         <button onclick="window.ObraApp.openLoginDrawer()" title="Acessar Área de Login / Conta"
           class="db-status-indicator inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-300 cursor-pointer hover:bg-slate-200 transition-colors">
           <i data-lucide="user-lock" class="w-3.5 h-3.5"></i>
-          <span>Entrar / Login</span>
+          <span class="hidden sm:inline">Entrar / Login</span>
         </button>
-        <button onclick="window.ObraApp.openPurchaseDrawer()"
-          class="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-2xs transition-all">
+        <button id="header-primary-action-btn" onclick="window.ObraApp.runHeaderPrimaryAction()"
+          class="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-2xs transition-all cursor-pointer">
           <i data-lucide="plus" class="w-4 h-4"></i>
-          <span>Nova Compra</span>
+          <span id="header-primary-action-label">Nova Compra</span>
         </button>
         <button onclick="window.print()"
           class="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
@@ -695,44 +691,34 @@
           </div>
         </div>
 
-        <!-- 2. Barra de Progresso do Orçamento e Modalidades de Contratação -->
-        <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
-          <div>
-            <div class="flex items-center justify-between text-xs font-bold mb-1.5">
-              <span class="text-slate-700">Consumo do Orçamento de Mão de Obra</span>
-              <span id="labor-progress-pct" class="font-mono-num text-slate-900 font-extrabold text-sm">0.0%</span>
-            </div>
-            <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-              <div id="labor-progress-bar" class="h-3 rounded-full bg-emerald-500 transition-all duration-500" style="width: 0%"></div>
-            </div>
+        <!-- Navegação por Sub-abas de Mão de Obra (tela limpa e organizada) -->
+        <div class="bg-white p-2 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 w-full sm:w-auto">
+            <button id="labor-subtab-btn-pagamentos" onclick="window.ObraApp.switchLaborSubTab('pagamentos')"
+              class="flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-bold rounded-lg bg-slate-900 text-white shadow-2xs transition-all cursor-pointer">
+              Pagamentos & Comprovantes PIX
+            </button>
+            <button id="labor-subtab-btn-cronograma" onclick="window.ObraApp.switchLaborSubTab('cronograma')"
+              class="flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
+              Cronograma Quinzenal & Evolução
+            </button>
           </div>
-
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
-            <div class="p-3 rounded-xl bg-sky-50/70 border border-sky-100">
-              <span class="text-[10px] font-bold uppercase text-sky-700">Diárias</span>
-              <p id="labor-sum-diaria" class="text-base font-extrabold font-mono-num text-slate-900 mt-0.5">R$ 0,00</p>
-              <p class="text-[10px] text-slate-500">Serventes e ajudantes</p>
-            </div>
-            <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100">
-              <span class="text-[10px] font-bold uppercase text-indigo-700">Empreitadas</span>
-              <p id="labor-sum-empreitada" class="text-base font-extrabold font-mono-num text-slate-900 mt-0.5">R$ 0,00</p>
-              <p class="text-[10px] text-slate-500">Medições por serviço</p>
-            </div>
-            <div class="p-3 rounded-xl bg-purple-50/70 border border-purple-100">
-              <span class="text-[10px] font-bold uppercase text-purple-700">Mensalistas</span>
-              <p id="labor-sum-mensal" class="text-base font-extrabold font-mono-num text-slate-900 mt-0.5">R$ 0,00</p>
-              <p class="text-[10px] text-slate-500">Mestre de obras e vigias</p>
-            </div>
-            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
-              <span class="text-[10px] font-bold uppercase text-slate-700">Comprovantes PIX</span>
-              <p id="labor-comprovantes-stat" class="text-xs font-bold text-slate-800 mt-1">0 anexados</p>
-              <p class="text-[10px] text-slate-500">Fotos das transferências</p>
-            </div>
+          <div class="flex items-center gap-2 px-1">
+            <button onclick="window.ObraApp.openLaborBudgetDrawer()"
+              class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors cursor-pointer">
+              <i data-lucide="sliders" class="w-3.5 h-3.5"></i> Contrato / Meta
+            </button>
+            <button onclick="window.ObraApp.openLaborDrawer()"
+              class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-2xs transition-colors cursor-pointer">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Inserir PIX
+            </button>
           </div>
         </div>
 
-        <!-- 2B. CRONOGRAMA DE PAGAMENTOS (ETAPA 1: R$ 40K + FINAL: R$ 16.746) & GRÁFICO DE EVOLUÇÃO -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- SUB-PAINEL A: CRONOGRAMA QUINZENAL & GRÁFICO DE EVOLUÇÃO -->
+        <div id="labor-subpanel-cronograma" class="hidden space-y-5">
+          <!-- 2B. CRONOGRAMA DE PAGAMENTOS (ETAPA 1: R$ 40K + FINAL: R$ 16.746) & GRÁFICO DE EVOLUÇÃO -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <!-- Gráfico de Evolução Financeira da Mão de Obra -->
           <div class="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -827,6 +813,45 @@
             </table>
           </div>
         </div>
+        </div>
+
+        <!-- SUB-PAINEL B: PAGAMENTOS REALIZADOS & COMPROVANTES PIX -->
+        <div id="labor-subpanel-pagamentos" class="space-y-5">
+        <!-- Barra de Progresso do Orçamento e Modalidades de Contratação -->
+        <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+          <div>
+            <div class="flex items-center justify-between text-xs font-bold mb-1.5">
+              <span class="text-slate-700">Consumo do Orçamento de Mão de Obra</span>
+              <span id="labor-progress-pct" class="font-mono-num text-slate-900 font-extrabold text-sm">0.0%</span>
+            </div>
+            <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+              <div id="labor-progress-bar" class="h-3 rounded-full bg-emerald-500 transition-all duration-500" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
+            <div class="p-3 rounded-xl bg-sky-50/70 border border-sky-100">
+              <span class="text-[10px] font-bold uppercase text-sky-700">Diárias</span>
+              <p id="labor-sum-diaria" class="text-base font-extrabold font-mono-num text-slate-900 mt-0.5">R$ 0,00</p>
+              <p class="text-[10px] text-slate-500">Serventes e ajudantes</p>
+            </div>
+            <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100">
+              <span class="text-[10px] font-bold uppercase text-indigo-700">Empreitadas</span>
+              <p id="labor-sum-empreitada" class="text-base font-extrabold font-mono-num text-slate-900 mt-0.5">R$ 0,00</p>
+              <p class="text-[10px] text-slate-500">Medições por serviço</p>
+            </div>
+            <div class="p-3 rounded-xl bg-purple-50/70 border border-purple-100">
+              <span class="text-[10px] font-bold uppercase text-purple-700">Mensalistas</span>
+              <p id="labor-sum-mensal" class="text-base font-extrabold font-mono-num text-slate-900 mt-0.5">R$ 0,00</p>
+              <p class="text-[10px] text-slate-500">Mestre de obras e vigias</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <span class="text-[10px] font-bold uppercase text-slate-700">Comprovantes PIX</span>
+              <p id="labor-comprovantes-stat" class="text-xs font-bold text-slate-800 mt-1">0 anexados</p>
+              <p class="text-[10px] text-slate-500">Fotos das transferências</p>
+            </div>
+          </div>
+        </div>
 
         <!-- 3. Barra de Ações e Filtros de Busca -->
         <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
@@ -901,6 +926,7 @@
 
           <!-- Paginação Mão de Obra -->
           <div id="labor-pagination" class="p-4 border-t border-slate-200 flex items-center justify-between"></div>
+        </div>
         </div>
 
         <!-- Datalists para autocompletar profissional e função -->
@@ -1013,6 +1039,11 @@
               <p id="survey-kpi-progress-sub" class="text-[11px] text-slate-500 mt-1">0 de 7 itens completos</p>
             </div>
           </div>
+        </div>
+
+        <!-- Faixa de Conciliação: Lista vs Total de Materiais no Dashboard -->
+        <div id="survey-dashboard-reconciliation"
+          class="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         </div>
 
         <!-- Gráfico de Previsão Financeira + Detalhamento dos 100 Sacos de Cimento -->
@@ -1183,40 +1214,20 @@
   </div>
 
   <!-- ===================================================================== -->
-  <!-- BARRA DE NAVEGAÇÃO INFERIOR (MOBILE-FIRST PARA CANTEIRO DE OBRAS)     -->
+  <!-- BARRA DE NAVEGAÇÃO INFERIOR (MOBILE-FIRST LIMPA: 4 ABAS + MAIS)       -->
   <!-- ===================================================================== -->
   <nav
-    class="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 grid grid-cols-6 z-30 shadow-lg no-print">
+    class="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 grid grid-cols-5 z-30 shadow-lg no-print">
     <button onclick="window.ObraApp.switchTab('dashboard')" data-nav-tab="dashboard"
       class="mobile-nav-btn flex flex-col items-center justify-center py-2 px-1 text-amber-600 font-semibold border-t-2 border-amber-500 transition-all">
       <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
       <span class="text-[10px] mt-0.5">Geral</span>
     </button>
 
-    <button onclick="window.ObraApp.switchTab('orcamentos')" data-nav-tab="orcamentos"
-      class="mobile-nav-btn flex flex-col items-center justify-center py-2 px-1 text-slate-500 hover:text-slate-800 border-t-2 border-transparent transition-all">
-      <i data-lucide="layers" class="w-5 h-5"></i>
-      <span class="text-[10px] mt-0.5">Orçam.</span>
-    </button>
-
     <button onclick="window.ObraApp.switchTab('compras')" data-nav-tab="compras"
       class="mobile-nav-btn flex flex-col items-center justify-center py-2 px-1 text-slate-500 hover:text-slate-800 border-t-2 border-transparent transition-all">
       <i data-lucide="shopping-cart" class="w-5 h-5"></i>
       <span class="text-[10px] mt-0.5">Compras</span>
-    </button>
-
-    <button onclick="window.ObraApp.switchTab('levantamento')" data-nav-tab="levantamento"
-      class="mobile-nav-btn flex flex-col items-center justify-center py-2 px-1 text-slate-500 hover:text-slate-800 border-t-2 border-transparent transition-all">
-      <i data-lucide="clipboard-list" class="w-5 h-5"></i>
-      <span class="text-[10px] mt-0.5">Lista</span>
-    </button>
-
-    <button onclick="window.ObraApp.switchTab('equipamentos')" data-nav-tab="equipamentos"
-      class="mobile-nav-btn relative flex flex-col items-center justify-center py-2 px-1 text-slate-500 hover:text-slate-800 border-t-2 border-transparent transition-all">
-      <i data-lucide="truck" class="w-5 h-5"></i>
-      <span class="text-[10px] mt-0.5">Locação</span>
-      <span
-        class="equip-alert-badge hidden absolute top-1 right-3 w-4 h-4 text-[10px] font-bold rounded-full bg-red-600 text-white flex items-center justify-center">2</span>
     </button>
 
     <button onclick="window.ObraApp.switchTab('mao-de-obra')" data-nav-tab="mao-de-obra"
@@ -1226,7 +1237,71 @@
       <span
         class="labor-alert-badge hidden absolute top-1 right-3 w-4 h-4 text-[10px] font-bold rounded-full bg-amber-500 text-slate-950 flex items-center justify-center">1</span>
     </button>
+
+    <button onclick="window.ObraApp.switchTab('galeria')" data-nav-tab="galeria"
+      class="mobile-nav-btn flex flex-col items-center justify-center py-2 px-1 text-slate-500 hover:text-slate-800 border-t-2 border-transparent transition-all">
+      <i data-lucide="camera" class="w-5 h-5"></i>
+      <span class="text-[10px] mt-0.5">Fotos</span>
+    </button>
+
+    <button onclick="window.ObraApp.openMobileMoreSheet()" id="mobile-more-btn"
+      class="relative flex flex-col items-center justify-center py-2 px-1 text-slate-500 hover:text-slate-800 border-t-2 border-transparent transition-all">
+      <i data-lucide="menu" class="w-5 h-5"></i>
+      <span class="text-[10px] mt-0.5">Mais</span>
+      <span
+        class="equip-alert-badge hidden absolute top-1 right-3 w-4 h-4 text-[10px] font-bold rounded-full bg-red-600 text-white flex items-center justify-center">1</span>
+    </button>
   </nav>
+
+  <!-- GAVETA MOBILE "MAIS MÓDULOS" (BOTTOM SHEET) -->
+  <div id="mobile-more-sheet" class="hidden lg:hidden fixed inset-0 z-40 no-print">
+    <div onclick="window.ObraApp.closeMobileMoreSheet()" class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"></div>
+    <div class="fixed inset-x-0 bottom-0 bg-white rounded-t-3xl p-5 pb-8 shadow-2xl sheet-enter space-y-4">
+      <div class="flex items-center justify-between">
+        <span class="text-sm font-extrabold text-slate-900">Mais Módulos & Ações</span>
+        <button onclick="window.ObraApp.closeMobileMoreSheet()" class="p-1.5 rounded-xl bg-slate-100 text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button onclick="window.ObraApp.closeMobileMoreSheet(); window.ObraApp.switchTab('levantamento')"
+          class="flex items-center gap-2.5 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-left">
+          <i data-lucide="clipboard-list" class="w-5 h-5 text-amber-600 shrink-0"></i>
+          <div>
+            <span class="text-xs font-extrabold text-slate-900 block">Levantamento</span>
+            <span class="text-[10px] text-slate-500">Lista & Previsão</span>
+          </div>
+        </button>
+        <button onclick="window.ObraApp.closeMobileMoreSheet(); window.ObraApp.switchTab('orcamentos')"
+          class="flex items-center gap-2.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left">
+          <i data-lucide="layers" class="w-5 h-5 text-blue-600 shrink-0"></i>
+          <div>
+            <span class="text-xs font-extrabold text-slate-900 block">Orçamentos</span>
+            <span class="text-[10px] text-slate-500">Etapas & Cotações</span>
+          </div>
+        </button>
+        <button onclick="window.ObraApp.closeMobileMoreSheet(); window.ObraApp.switchTab('equipamentos')"
+          class="flex items-center gap-2.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left">
+          <i data-lucide="truck" class="w-5 h-5 text-purple-600 shrink-0"></i>
+          <div>
+            <span class="text-xs font-extrabold text-slate-900 block">Equipamentos</span>
+            <span class="text-[10px] text-slate-500">Locações & Prazos</span>
+          </div>
+        </button>
+        <button onclick="window.ObraApp.closeMobileMoreSheet(); window.ObraApp.exportToCSV()"
+          class="flex items-center gap-2.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-left">
+          <i data-lucide="download" class="w-5 h-5 text-emerald-600 shrink-0"></i>
+          <div>
+            <span class="text-xs font-extrabold text-slate-900 block">Exportar CSV</span>
+            <span class="text-[10px] text-slate-500">Planilha Excel</span>
+          </div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONTAINER GLOBAL DE NOTIFICAÇÕES TOAST -->
+  <div id="toast-container" class="fixed bottom-20 lg:bottom-5 right-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none no-print"></div>
 
   <!-- ===================================================================== -->
   <!-- PAINEL LATERAL (DRAWER MODAL) PARA FORMULÁRIOS                        -->
