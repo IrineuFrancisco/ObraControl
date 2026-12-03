@@ -17,5 +17,6 @@ window.OBRA_INITIAL_DATA = {
   purchases: [],
   equipments: [],
   labor: [],
-  quotations: []
+  quotations: [],
+  photos: []
 };

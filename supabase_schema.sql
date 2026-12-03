@@ -100,6 +100,20 @@ CREATE TABLE IF NOT EXISTS public.obra_quotations (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- 5B. Tabela da Galeria de Fotos da Obra (Diário Fotográfico)
+CREATE TABLE IF NOT EXISTS public.obra_photos (
+  id TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  title TEXT NOT NULL,
+  stage TEXT NOT NULL,
+  area TEXT DEFAULT 'Geral',
+  image_url TEXT NOT NULL,
+  storage_path TEXT DEFAULT '',
+  bucket TEXT DEFAULT 'galeria-obra',
+  notes TEXT DEFAULT '',
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 -- ============================================================================
 -- 6. SEGURANÇA MÁXIMA: RLS TRAVADO EXCLUSIVAMENTE PARA OS 2 E-MAILS AUTORIZADOS
 -- ============================================================================
@@ -108,6 +122,7 @@ ALTER TABLE public.obra_purchases ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.obra_equipments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.obra_labor ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.obra_quotations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.obra_photos ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Acesso total obra_budgets" ON public.obra_budgets;
 DROP POLICY IF EXISTS "Acesso total obra_purchases" ON public.obra_purchases;
@@ -150,6 +165,12 @@ CREATE POLICY "Auth obra_quotations" ON public.obra_quotations
   USING (lower(auth.jwt() ->> 'email') IN ('irineufrancisco@gmail.com', 'mayaraquatrochi@gmail.com'))
   WITH CHECK (lower(auth.jwt() ->> 'email') IN ('irineufrancisco@gmail.com', 'mayaraquatrochi@gmail.com'));
 
+DROP POLICY IF EXISTS "Auth obra_photos" ON public.obra_photos;
+CREATE POLICY "Auth obra_photos" ON public.obra_photos
+  FOR ALL TO authenticated
+  USING (lower(auth.jwt() ->> 'email') IN ('irineufrancisco@gmail.com', 'mayaraquatrochi@gmail.com'))
+  WITH CHECK (lower(auth.jwt() ->> 'email') IN ('irineufrancisco@gmail.com', 'mayaraquatrochi@gmail.com'));
+
 -- 7. Bucket de Storage para Fotos de Comprovantes (Restrito aos 2 usuários autorizados)
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('comprovantes', 'comprovantes', true)
@@ -165,5 +186,30 @@ CREATE POLICY "Upload autenticado comprovantes insert"
 ON storage.objects FOR INSERT TO authenticated
 WITH CHECK (
   bucket_id = 'comprovantes'
+  AND lower(auth.jwt() ->> 'email') IN ('irineufrancisco@gmail.com', 'mayaraquatrochi@gmail.com')
+);
+
+-- 8. Bucket de Storage para a Galeria de Fotos da Obra
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('galeria-obra', 'galeria-obra', true)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Acesso publico galeria select" ON storage.objects;
+CREATE POLICY "Acesso publico galeria select"
+ON storage.objects FOR SELECT USING (bucket_id = 'galeria-obra');
+
+DROP POLICY IF EXISTS "Upload autenticado galeria insert" ON storage.objects;
+CREATE POLICY "Upload autenticado galeria insert"
+ON storage.objects FOR INSERT TO authenticated
+WITH CHECK (
+  bucket_id = 'galeria-obra'
+  AND lower(auth.jwt() ->> 'email') IN ('irineufrancisco@gmail.com', 'mayaraquatrochi@gmail.com')
+);
+
+DROP POLICY IF EXISTS "Delete autenticado galeria delete" ON storage.objects;
+CREATE POLICY "Delete autenticado galeria delete"
+ON storage.objects FOR DELETE TO authenticated
+USING (
+  bucket_id IN ('galeria-obra', 'comprovantes')
   AND lower(auth.jwt() ->> 'email') IN ('irineufrancisco@gmail.com', 'mayaraquatrochi@gmail.com')
 );

@@ -1001,5 +1001,42 @@ window.ObraStore = {
     if (window.ObraDB) {
       window.ObraDB.syncRecordDelete("obra_labor", id);
     }
+  },
+
+  // 5. Galeria de Fotos da Obra (Diário Fotográfico)
+  savePhoto(photoData) {
+    if (!Array.isArray(this.state.photos)) {
+      this.state.photos = [];
+    }
+    let savedItem = null;
+    if (photoData.id) {
+      const idx = this.state.photos.findIndex(p => p.id === photoData.id);
+      if (idx !== -1) {
+        this.state.photos[idx] = { ...this.state.photos[idx], ...photoData };
+        savedItem = this.state.photos[idx];
+      }
+    } else {
+      photoData.id = "foto-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6);
+      this.state.photos.unshift(photoData);
+      savedItem = photoData;
+    }
+    this.saveLocalOnly();
+    if (savedItem && window.ObraDB) {
+      window.ObraDB.syncRecordUpsert("obra_photos", window.ObraDB.mapPhotoToRow(savedItem));
+    }
+    return savedItem;
+  },
+
+  deletePhoto(id) {
+    if (!Array.isArray(this.state.photos)) return;
+    const target = this.state.photos.find(p => p.id === id);
+    this.state.photos = this.state.photos.filter(p => p.id !== id);
+    this.saveLocalOnly();
+    if (window.ObraDB) {
+      window.ObraDB.syncRecordDelete("obra_photos", id);
+      if (target) {
+        window.ObraDB.deleteGalleryPhotoFromStorage(target);
+      }
+    }
   }
 };

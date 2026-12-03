@@ -18,8 +18,11 @@ window.ObraApp = {
   filters: {
     purchases: { search: "", stage: "ALL", status: "ALL", category: "ALL", page: 1, perPage: 6 },
     equipments: { search: "", status: "ALL", page: 1, perPage: 6 },
-    labor: { search: "", contractType: "ALL", status: "ALL", hasReceipt: "ALL", page: 1, perPage: 8 }
+    labor: { search: "", contractType: "ALL", status: "ALL", hasReceipt: "ALL", page: 1, perPage: 8 },
+    photos: { search: "", stage: "ALL", area: "ALL", sort: "DESC" }
   },
+  galleryModalList: [],
+  galleryModalIndex: -1,
 
   init() {
     window.ObraStore.init();
@@ -31,11 +34,15 @@ window.ObraApp = {
   },
 
   bindGlobalEvents() {
-    // Atalhos de teclado (ESC fecha modal/drawer)
+    // Atalhos de teclado (ESC fecha modal/drawer, setas navegam na galeria)
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         this.closeDrawer();
         this.closeReceiptModal();
+      } else if (e.key === "ArrowLeft" && this.galleryModalIndex >= 0) {
+        this.stepGalleryLightbox(-1);
+      } else if (e.key === "ArrowRight" && this.galleryModalIndex >= 0) {
+        this.stepGalleryLightbox(1);
       }
     });
   },
@@ -86,6 +93,7 @@ window.ObraApp = {
     this.renderMaterialSurveyModule();
     this.renderEquipmentsModule(summary);
     this.renderLaborModule();
+    this.renderGalleryModule();
     this.renderAdminModule();
 
     if (window.ObraDB) {
@@ -2695,9 +2703,369 @@ window.ObraApp = {
   },
 
   // =========================================================================
+  // 5C. GALERIA DE FOTOS DA OBRA (SUPABASE STORAGE + UPLOAD MÚLTIPLO)
+  // =========================================================================
+  updatePhotoFilter(field, value) {
+    this.filters.photos[field] = value;
+    this.renderGalleryModule();
+    if (window.lucide) window.lucide.createIcons();
+  },
+
+  getFilteredPhotos() {
+    const allPhotos = window.ObraStore.state.photos || [];
+    const f = this.filters.photos;
+    const q = (f.search || "").trim().toLowerCase();
+
+    const filtered = allPhotos.filter(p => {
+      const matchSearch = !q ||
+        (p.title && p.title.toLowerCase().includes(q)) ||
+        (p.stage && p.stage.toLowerCase().includes(q)) ||
+        (p.area && p.area.toLowerCase().includes(q)) ||
+        (p.notes && p.notes.toLowerCase().includes(q));
+      const matchStage = f.stage === "ALL" || p.stage === f.stage;
+      const matchArea = f.area === "ALL" || p.area === f.area;
+      return matchSearch && matchStage && matchArea;
+    });
+
+    return filtered.sort((a, b) => {
+      const da = a.date || "";
+      const db = b.date || "";
+      return f.sort === "ASC" ? da.localeCompare(db) : db.localeCompare(da);
+    });
+  },
+
+  renderGalleryModule() {
+    const allPhotos = window.ObraStore.state.photos || [];
+    const fmtDate = window.ObraStore.formatDateBR;
+    const f = this.filters.photos;
+
+    // 1. KPIs da Galeria
+    const elTotal = document.getElementById("gallery-kpi-total");
+    const elStages = document.getElementById("gallery-kpi-stages");
+    const elLast = document.getElementById("gallery-kpi-lastdate");
+
+    const uniqueStages = [...new Set(allPhotos.map(p => p.stage).filter(Boolean))];
+    const uniqueAreas = [...new Set(allPhotos.map(p => p.area).filter(Boolean))];
+    const sortedByDate = [...allPhotos].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+
+    if (elTotal) elTotal.textContent = String(allPhotos.length);
+    if (elStages) elStages.textContent = String(uniqueStages.length);
+    if (elLast) elLast.textContent = sortedByDate[0] ? fmtDate(sortedByDate[0].date) : "—";
+
+    // 2. Popular Selects de Filtro mantendo seleção atual
+    const stageSelect = document.getElementById("filter-photo-stage");
+    if (stageSelect) {
+      stageSelect.innerHTML = `<option value="ALL">Todas as Etapas (${uniqueStages.length})</option>` +
+        uniqueStages.map(s => `<option value="${s}" ${f.stage === s ? "selected" : ""}>${s}</option>`).join("");
+    }
+    const areaSelect = document.getElementById("filter-photo-area");
+    if (areaSelect) {
+      areaSelect.innerHTML = `<option value="ALL">Todos os Ambientes (${uniqueAreas.length})</option>` +
+        uniqueAreas.map(a => `<option value="${a}" ${f.area === a ? "selected" : ""}>${a}</option>`).join("");
+    }
+
+    // 3. Renderizar Grade de Fotos
+    const grid = document.getElementById("gallery-photos-grid");
+    if (!grid) return;
+
+    const filtered = this.getFilteredPhotos();
+    if (filtered.length === 0) {
+      grid.innerHTML = `
+        <div class="col-span-full bg-white rounded-2xl border-2 border-dashed border-slate-200 p-12 text-center space-y-3">
+          <div class="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
+            <i data-lucide="camera" class="w-7 h-7"></i>
+          </div>
+          <h3 class="text-base font-extrabold text-slate-900">
+            ${allPhotos.length === 0 ? "Nenhuma foto enviada ainda" : "Nenhuma foto encontrada com esses filtros"}
+          </h3>
+          <p class="text-xs text-slate-500 max-w-md mx-auto">
+            Registre a evolução do canteiro tirando fotos pelo celular ou enviando várias imagens da galeria. Elas são comprimidas automaticamente e salvas no Supabase Storage.
+          </p>
+          ${allPhotos.length === 0 ? `
+            <button onclick="window.ObraApp.openPhotoUploadDrawer()"
+              class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-2xs cursor-pointer">
+              <i data-lucide="upload-cloud" class="w-4 h-4"></i> Enviar Primeiras Fotos
+            </button>
+          ` : ""}
+        </div>
+      `;
+      return;
+    }
+
+    grid.innerHTML = filtered.map(p => `
+      <div class="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col group hover:shadow-md transition-all">
+        <div onclick="window.ObraApp.openGalleryLightbox('${p.id}')" class="relative aspect-[4/3] bg-slate-100 overflow-hidden cursor-pointer">
+          <img src="${p.imageUrl}" alt="${(p.title || "").replace(/"/g, "&quot;")}" loading="lazy"
+            class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+          <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5 flex-wrap">
+            <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-slate-950/75 text-white backdrop-blur-xs">
+              ${p.stage || "Geral"}
+            </span>
+            ${p.area && p.area !== "Geral" ? `
+              <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-500/90 text-slate-950">
+                ${p.area}
+              </span>
+            ` : ""}
+          </div>
+          <span class="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md text-[10px] font-mono-num font-bold bg-slate-950/75 text-white">
+            ${fmtDate(p.date)}
+          </span>
+        </div>
+        <div class="p-3.5 flex-1 flex flex-col justify-between gap-2">
+          <div>
+            <h4 class="text-sm font-bold text-slate-900 line-clamp-1">${p.title || "Foto da Obra"}</h4>
+            ${p.notes ? `<p class="text-xs text-slate-500 line-clamp-2 mt-0.5">${p.notes}</p>` : ""}
+          </div>
+          <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+            <button onclick="window.ObraApp.openGalleryLightbox('${p.id}')"
+              class="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-800 cursor-pointer">
+              <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i> Ampliar
+            </button>
+            <div class="inline-flex items-center gap-1">
+              <button onclick="window.ObraApp.openPhotoUploadDrawer('${p.id}')"
+                class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer" title="Editar legenda/etapa">
+                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              </button>
+              <button onclick="window.ObraApp.confirmDeletePhoto('${p.id}')"
+                class="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer" title="Excluir foto">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `).join("");
+  },
+
+  openPhotoUploadDrawer(id = null) {
+    const existing = id ? (window.ObraStore.state.photos || []).find(p => p.id === id) : null;
+    const today = window.ObraStore.getTodayISO();
+    const item = existing || {
+      id: "",
+      date: today,
+      title: "",
+      stage: "Estrutura e Alvenaria",
+      area: "Fachada / Geral",
+      imageUrl: "",
+      storagePath: "",
+      bucket: "galeria-obra",
+      notes: ""
+    };
+
+    const areaOptions = [
+      "Fachada / Geral",
+      "Sala / Cozinha",
+      "Quartos",
+      "Banheiros",
+      "Galpão / Área Externa",
+      "Cobertura / Telhado",
+      "Elétrica / Hidráulica",
+      "Muro / Calçada"
+    ];
+
+    const html = `
+      <form onsubmit="window.ObraApp.submitPhotoForm(event)" class="space-y-4">
+        <input type="hidden" name="id" value="${item.id}">
+        <input type="hidden" name="imageUrl" value="${item.imageUrl}">
+        <input type="hidden" name="storagePath" value="${item.storagePath || ""}">
+        <input type="hidden" name="bucket" value="${item.bucket || "galeria-obra"}">
+
+        ${!existing ? `
+          <div class="p-4 rounded-2xl bg-blue-50/70 border-2 border-dashed border-blue-300 space-y-2">
+            <label class="block text-xs font-extrabold uppercase text-blue-900">
+              Selecionar Fotos (Câmera ou Galeria — aceita várias de uma vez) *
+            </label>
+            <input type="file" id="form-gallery-files" accept="image/*" multiple required
+              class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer">
+            <p class="text-[11px] text-slate-600">
+              As fotos são otimizadas automaticamente para HD (~200 KB) e enviadas ao <strong>Supabase Storage</strong>.
+            </p>
+          </div>
+        ` : `
+          <div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-100 max-h-48 flex items-center justify-center">
+            <img src="${item.imageUrl}" alt="${item.title}" class="max-h-48 w-auto object-contain" />
+          </div>
+        `}
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Data do Registro *</label>
+            <input type="date" name="date" required value="${item.date}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono-num outline-none focus:ring-2 focus:ring-amber-500">
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Ambiente / Área *</label>
+            <input type="text" name="area" list="gallery-areas-datalist" required value="${item.area}" placeholder="Ex: Fachada, Sala, Cobertura..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-amber-500">
+            <datalist id="gallery-areas-datalist">
+              ${areaOptions.map(a => `<option value="${a}"></option>`).join("")}
+            </datalist>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Etapa da Obra *</label>
+          <select name="stage" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-amber-500">
+            ${this.getStageOptionsHtml(item.stage)}
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Legenda / Título ${existing ? "*" : "(opcional — aplica a todas as fotos enviadas)"}</label>
+          <input type="text" name="title" ${existing ? "required" : ""} value="${item.title}" placeholder="Ex: Levantamento das paredes concluído" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-amber-500">
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Observações (opcional)</label>
+          <textarea name="notes" rows="2" placeholder="Detalhes da execução, equipe presente, materiais usados..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-amber-500">${item.notes || ""}</textarea>
+        </div>
+
+        <div id="gallery-upload-progress" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900"></div>
+
+        <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+          <button type="button" onclick="window.ObraApp.closeDrawer()" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancelar</button>
+          <button type="submit" id="btn-submit-photo" class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm cursor-pointer">
+            <i data-lucide="upload-cloud" class="w-4 h-4"></i> ${existing ? "Salvar Alterações" : "Enviar para Galeria"}
+          </button>
+        </div>
+      </form>
+    `;
+
+    this.openDrawer(
+      existing ? "Editar Foto da Obra" : "Enviar Fotos para a Galeria",
+      "As fotos são salvas no Supabase Storage e sincronizadas automaticamente.",
+      html
+    );
+  },
+
+  async submitPhotoForm(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const id = fd.get("id") || "";
+    const date = fd.get("date");
+    const stage = fd.get("stage");
+    const area = (fd.get("area") || "Geral").trim();
+    const baseTitle = (fd.get("title") || "").trim();
+    const notes = (fd.get("notes") || "").trim();
+
+    if (id) {
+      window.ObraStore.savePhoto({
+        id,
+        date,
+        title: baseTitle || "Foto da Obra",
+        stage,
+        area,
+        imageUrl: fd.get("imageUrl") || "",
+        storagePath: fd.get("storagePath") || "",
+        bucket: fd.get("bucket") || "galeria-obra",
+        notes
+      });
+      this.closeDrawer();
+      this.renderAll();
+      return;
+    }
+
+    const fileInput = document.getElementById("form-gallery-files");
+    const files = fileInput && fileInput.files ? Array.from(fileInput.files) : [];
+    if (files.length === 0) return;
+
+    const btn = document.getElementById("btn-submit-photo");
+    const prog = document.getElementById("gallery-upload-progress");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Enviando...";
+    }
+    if (prog) prog.classList.remove("hidden");
+
+    for (let i = 0; i < files.length; i++) {
+      if (prog) {
+        prog.textContent = `Otimizando e enviando foto ${i + 1} de ${files.length} para o Supabase Storage...`;
+      }
+      const uploadRes = window.ObraDB
+        ? await window.ObraDB.uploadGalleryPhoto(files[i])
+        : { url: "", storagePath: "", bucket: "local" };
+
+      const autoTitle = baseTitle
+        ? (files.length > 1 ? `${baseTitle} (${i + 1}/${files.length})` : baseTitle)
+        : `${stage} — ${area}`;
+
+      if (uploadRes && uploadRes.url) {
+        window.ObraStore.savePhoto({
+          date,
+          title: autoTitle,
+          stage,
+          area,
+          imageUrl: uploadRes.url,
+          storagePath: uploadRes.storagePath || "",
+          bucket: uploadRes.bucket || "galeria-obra",
+          notes
+        });
+      }
+    }
+
+    this.closeDrawer();
+    this.renderAll();
+  },
+
+  confirmDeletePhoto(id) {
+    if (confirm("Deseja remover esta foto da galeria da obra?")) {
+      window.ObraStore.deletePhoto(id);
+      this.renderAll();
+    }
+  },
+
+  openGalleryLightbox(photoId) {
+    const list = this.getFilteredPhotos();
+    const idx = list.findIndex(p => p.id === photoId);
+    if (idx === -1) return;
+    this.galleryModalList = list;
+    this.galleryModalIndex = idx;
+    this.renderGalleryLightboxFrame();
+  },
+
+  stepGalleryLightbox(delta) {
+    if (!this.galleryModalList.length || this.galleryModalIndex < 0) return;
+    this.galleryModalIndex = (this.galleryModalIndex + delta + this.galleryModalList.length) % this.galleryModalList.length;
+    this.renderGalleryLightboxFrame();
+  },
+
+  renderGalleryLightboxFrame() {
+    const p = this.galleryModalList[this.galleryModalIndex];
+    if (!p) return;
+    const modal = document.getElementById("receipt-lightbox-modal");
+    const img = document.getElementById("receipt-lightbox-img");
+    const title = document.getElementById("receipt-lightbox-title");
+    const sub = document.getElementById("receipt-lightbox-sub");
+    const prevBtn = document.getElementById("lightbox-prev-btn");
+    const nextBtn = document.getElementById("lightbox-next-btn");
+
+    if (modal && img) {
+      img.src = p.imageUrl;
+      if (title) title.textContent = `${p.title} (${this.galleryModalIndex + 1}/${this.galleryModalList.length})`;
+      if (sub) sub.textContent = `${window.ObraStore.formatDateBR(p.date)} • ${p.stage} • ${p.area}${p.notes ? " — " + p.notes : ""}`;
+      if (prevBtn && nextBtn) {
+        if (this.galleryModalList.length > 1) {
+          prevBtn.classList.remove("hidden");
+          nextBtn.classList.remove("hidden");
+        } else {
+          prevBtn.classList.add("hidden");
+          nextBtn.classList.add("hidden");
+        }
+      }
+      modal.classList.remove("hidden");
+      if (window.lucide) window.lucide.createIcons();
+    }
+  },
+
+  // =========================================================================
   // MODAL DE VISUALIZAÇÃO DE COMPROVANTES / NOTAS FISCAIS REAIS
   // =========================================================================
   openReceiptModal(imageUrl, itemTitle, supplierName) {
+    this.galleryModalList = [];
+    this.galleryModalIndex = -1;
+    const prevBtn = document.getElementById("lightbox-prev-btn");
+    const nextBtn = document.getElementById("lightbox-next-btn");
+    if (prevBtn) prevBtn.classList.add("hidden");
+    if (nextBtn) nextBtn.classList.add("hidden");
+
     const modal = document.getElementById("receipt-lightbox-modal");
     const img = document.getElementById("receipt-lightbox-img");
     const title = document.getElementById("receipt-lightbox-title");
@@ -2712,6 +3080,8 @@ window.ObraApp = {
   },
 
   closeReceiptModal() {
+    this.galleryModalList = [];
+    this.galleryModalIndex = -1;
     const modal = document.getElementById("receipt-lightbox-modal");
     if (modal) modal.classList.add("hidden");
   },
@@ -3333,12 +3703,18 @@ CREATE TABLE IF NOT EXISTS public.obra_equipments (id TEXT PRIMARY KEY, name TEX
 CREATE TABLE IF NOT EXISTS public.obra_labor (id TEXT PRIMARY KEY, date TEXT NOT NULL, worker_name TEXT NOT NULL, role TEXT NOT NULL, contract_type TEXT NOT NULL DEFAULT 'Diária', quantity NUMERIC(10,2) NOT NULL DEFAULT 1, unit_rate NUMERIC(12,2) NOT NULL DEFAULT 0, total_price NUMERIC(12,2) NOT NULL DEFAULT 0, stage TEXT NOT NULL, status TEXT DEFAULT 'Pago', payment_method TEXT DEFAULT 'PIX', pix_key TEXT, receipt_url TEXT, notes TEXT, updated_at TIMESTAMPTZ DEFAULT NOW());
 ALTER TABLE public.obra_labor ADD COLUMN IF NOT EXISTS receipt_url TEXT; ALTER TABLE public.obra_labor ADD COLUMN IF NOT EXISTS pix_key TEXT;
 CREATE TABLE IF NOT EXISTS public.obra_quotations (id TEXT PRIMARY KEY, qty TEXT NOT NULL, material TEXT NOT NULL, prices JSONB NOT NULL DEFAULT '{}'::jsonb, winner TEXT, status TEXT, updated_at TIMESTAMPTZ DEFAULT NOW());
-ALTER TABLE public.obra_budgets ENABLE ROW LEVEL SECURITY; ALTER TABLE public.obra_purchases ENABLE ROW LEVEL SECURITY; ALTER TABLE public.obra_equipments ENABLE ROW LEVEL SECURITY; ALTER TABLE public.obra_labor ENABLE ROW LEVEL SECURITY; ALTER TABLE public.obra_quotations ENABLE ROW LEVEL SECURITY;
+CREATE TABLE IF NOT EXISTS public.obra_photos (id TEXT PRIMARY KEY, date TEXT NOT NULL, title TEXT NOT NULL, stage TEXT NOT NULL, area TEXT DEFAULT 'Geral', image_url TEXT NOT NULL, storage_path TEXT DEFAULT '', bucket TEXT DEFAULT 'galeria-obra', notes TEXT DEFAULT '', updated_at TIMESTAMPTZ DEFAULT NOW());
+ALTER TABLE public.obra_budgets ENABLE ROW LEVEL SECURITY; ALTER TABLE public.obra_purchases ENABLE ROW LEVEL SECURITY; ALTER TABLE public.obra_equipments ENABLE ROW LEVEL SECURITY; ALTER TABLE public.obra_labor ENABLE ROW LEVEL SECURITY; ALTER TABLE public.obra_quotations ENABLE ROW LEVEL SECURITY; ALTER TABLE public.obra_photos ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "p1" ON public.obra_budgets; DROP POLICY IF EXISTS "Auth obra_budgets" ON public.obra_budgets; CREATE POLICY "Auth obra_budgets" ON public.obra_budgets FOR ALL TO authenticated USING (lower(auth.jwt() ->> 'email') IN (${emailListSql})) WITH CHECK (lower(auth.jwt() ->> 'email') IN (${emailListSql}));
 DROP POLICY IF EXISTS "p2" ON public.obra_purchases; DROP POLICY IF EXISTS "Auth obra_purchases" ON public.obra_purchases; CREATE POLICY "Auth obra_purchases" ON public.obra_purchases FOR ALL TO authenticated USING (lower(auth.jwt() ->> 'email') IN (${emailListSql})) WITH CHECK (lower(auth.jwt() ->> 'email') IN (${emailListSql}));
 DROP POLICY IF EXISTS "p3" ON public.obra_equipments; DROP POLICY IF EXISTS "Auth obra_equipments" ON public.obra_equipments; CREATE POLICY "Auth obra_equipments" ON public.obra_equipments FOR ALL TO authenticated USING (lower(auth.jwt() ->> 'email') IN (${emailListSql})) WITH CHECK (lower(auth.jwt() ->> 'email') IN (${emailListSql}));
 DROP POLICY IF EXISTS "p4" ON public.obra_labor; DROP POLICY IF EXISTS "Auth obra_labor" ON public.obra_labor; CREATE POLICY "Auth obra_labor" ON public.obra_labor FOR ALL TO authenticated USING (lower(auth.jwt() ->> 'email') IN (${emailListSql})) WITH CHECK (lower(auth.jwt() ->> 'email') IN (${emailListSql}));
-DROP POLICY IF EXISTS "p5" ON public.obra_quotations; DROP POLICY IF EXISTS "Auth obra_quotations" ON public.obra_quotations; CREATE POLICY "Auth obra_quotations" ON public.obra_quotations FOR ALL TO authenticated USING (lower(auth.jwt() ->> 'email') IN (${emailListSql})) WITH CHECK (lower(auth.jwt() ->> 'email') IN (${emailListSql}));`;
+DROP POLICY IF EXISTS "p5" ON public.obra_quotations; DROP POLICY IF EXISTS "Auth obra_quotations" ON public.obra_quotations; CREATE POLICY "Auth obra_quotations" ON public.obra_quotations FOR ALL TO authenticated USING (lower(auth.jwt() ->> 'email') IN (${emailListSql})) WITH CHECK (lower(auth.jwt() ->> 'email') IN (${emailListSql}));
+DROP POLICY IF EXISTS "Auth obra_photos" ON public.obra_photos; CREATE POLICY "Auth obra_photos" ON public.obra_photos FOR ALL TO authenticated USING (lower(auth.jwt() ->> 'email') IN (${emailListSql})) WITH CHECK (lower(auth.jwt() ->> 'email') IN (${emailListSql}));
+INSERT INTO storage.buckets (id, name, public) VALUES ('galeria-obra', 'galeria-obra', true) ON CONFLICT (id) DO NOTHING;
+DROP POLICY IF EXISTS "Acesso publico galeria select" ON storage.objects; CREATE POLICY "Acesso publico galeria select" ON storage.objects FOR SELECT USING (bucket_id = 'galeria-obra');
+DROP POLICY IF EXISTS "Upload autenticado galeria insert" ON storage.objects; CREATE POLICY "Upload autenticado galeria insert" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'galeria-obra' AND lower(auth.jwt() ->> 'email') IN (${emailListSql}));
+DROP POLICY IF EXISTS "Delete autenticado galeria delete" ON storage.objects; CREATE POLICY "Delete autenticado galeria delete" ON storage.objects FOR DELETE TO authenticated USING (bucket_id IN ('galeria-obra', 'comprovantes') AND lower(auth.jwt() ->> 'email') IN (${emailListSql}));`;
 
     try {
       await navigator.clipboard.writeText(sql);

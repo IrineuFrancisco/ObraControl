@@ -103,6 +103,12 @@
           class="labor-alert-badge hidden px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-amber-500 text-slate-950">1</span>
       </button>
 
+      <button onclick="window.ObraApp.switchTab('galeria')" data-nav-tab="galeria"
+        class="desktop-nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 transition-all">
+        <i data-lucide="camera" class="w-4 h-4 shrink-0"></i>
+        <span>Galeria de Fotos</span>
+      </button>
+
       <!-- MÓDULO EXCLUSIVO DO ADMINISTRADOR MASTER (irineufrancisco@gmail.com) -->
       <button onclick="window.ObraApp.switchTab('admin')" data-nav-tab="admin"
         class="master-admin-only hidden desktop-nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/70 transition-all">
@@ -128,6 +134,10 @@
           <button onclick="window.ObraApp.openLaborDrawer()"
             class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-300 bg-slate-800/50 hover:bg-slate-800 border border-slate-800 transition-colors">
             <i data-lucide="user-check" class="w-3.5 h-3.5"></i> Pagar Mão de Obra
+          </button>
+          <button onclick="window.ObraApp.openPhotoUploadDrawer()"
+            class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-300 bg-slate-800/50 hover:bg-slate-800 border border-slate-800 transition-colors">
+            <i data-lucide="camera" class="w-3.5 h-3.5"></i> Subir Fotos da Obra
           </button>
         </div>
       </div>
@@ -202,6 +212,10 @@
           class="master-admin-only hidden items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-slate-900 text-amber-400 hover:bg-slate-800 transition-colors">
           <i data-lucide="settings" class="w-3.5 h-3.5"></i>
           <span class="hidden md:inline">Admin BD</span>
+        </button>
+        <button onclick="window.ObraApp.switchTab('galeria')" title="Abrir Galeria de Fotos da Obra"
+          class="lg:hidden inline-flex items-center justify-center p-2 rounded-xl text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors">
+          <i data-lucide="camera" class="w-4 h-4"></i>
         </button>
         <button onclick="window.ObraApp.openLoginDrawer()" title="Acessar Área de Login / Conta"
           class="db-status-indicator inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-300 cursor-pointer hover:bg-slate-200 transition-colors">
@@ -1068,6 +1082,96 @@
       </section>
 
       <!-- ================================================================= -->
+      <!-- MÓDULO 5C: GALERIA DE FOTOS DA OBRA (SUPABASE STORAGE)            -->
+      <!-- ================================================================= -->
+      <section data-view-section="galeria" class="hidden space-y-5">
+        <!-- Cabeçalho + Resumo da Galeria -->
+        <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase bg-blue-100 text-blue-800">
+                Diário Fotográfico • Supabase Storage
+              </span>
+              <span id="gallery-storage-badge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Compressão HD Automática
+              </span>
+            </div>
+            <h2 class="text-lg sm:text-xl font-extrabold text-slate-900 mt-1.5">Galeria de Fotos da Obra</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Acompanhe a evolução visual do canteiro por etapa, ambiente e data. Envie várias fotos de uma vez pelo celular ou computador.</p>
+          </div>
+          <button onclick="window.ObraApp.openPhotoUploadDrawer()"
+            class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-2xs shrink-0 cursor-pointer">
+            <i data-lucide="upload-cloud" class="w-4 h-4"></i> Enviar Fotos
+          </button>
+        </div>
+
+        <!-- 3 KPIs da Galeria -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
+            <div>
+              <span class="text-[11px] font-bold uppercase text-slate-500">Total de Fotos</span>
+              <p id="gallery-kpi-total" class="text-2xl font-black font-mono-num text-slate-900 mt-0.5">0</p>
+              <p class="text-[11px] text-slate-500">Armazenadas com segurança</p>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+              <i data-lucide="images" class="w-5 h-5"></i>
+            </div>
+          </div>
+
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
+            <div>
+              <span class="text-[11px] font-bold uppercase text-slate-500">Etapas Documentadas</span>
+              <p id="gallery-kpi-stages" class="text-2xl font-black font-mono-num text-emerald-600 mt-0.5">0</p>
+              <p class="text-[11px] text-slate-500">Fases com registro fotográfico</p>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <i data-lucide="layers" class="w-5 h-5"></i>
+            </div>
+          </div>
+
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
+            <div>
+              <span class="text-[11px] font-bold uppercase text-slate-500">Último Registro</span>
+              <p id="gallery-kpi-lastdate" class="text-xl font-black font-mono-num text-slate-900 mt-0.5">—</p>
+              <p class="text-[11px] text-slate-500">Data da foto mais recente</p>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+              <i data-lucide="calendar" class="w-5 h-5"></i>
+            </div>
+          </div>
+        </div>
+
+        <!-- Barra de Filtros da Galeria -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input type="text" placeholder="Buscar legenda, ambiente, nota..."
+              oninput="window.ObraApp.updatePhotoFilter('search', this.value)"
+              class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-amber-500">
+          </div>
+
+          <select id="filter-photo-stage" onchange="window.ObraApp.updatePhotoFilter('stage', this.value)"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white outline-none focus:ring-2 focus:ring-amber-500">
+            <option value="ALL">Todas as Etapas</option>
+          </select>
+
+          <select id="filter-photo-area" onchange="window.ObraApp.updatePhotoFilter('area', this.value)"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white outline-none focus:ring-2 focus:ring-amber-500">
+            <option value="ALL">Todos os Ambientes</option>
+          </select>
+
+          <select onchange="window.ObraApp.updatePhotoFilter('sort', this.value)"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white outline-none focus:ring-2 focus:ring-amber-500">
+            <option value="DESC">Mais recentes primeiro</option>
+            <option value="ASC">Mais antigas primeiro (Linha do tempo)</option>
+          </select>
+        </div>
+
+        <!-- Grade de Fotos -->
+        <div id="gallery-photos-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </section>
+
+      <!-- ================================================================= -->
       <!-- MÓDULO 6: ÁREA DE ADMINISTRADOR MASTER (CONFIGURAÇÕES E BANCO)    -->
       <!-- Exclusivo para o usuário Master: irineufrancisco@gmail.com        -->
       <!-- ================================================================= -->
@@ -1166,9 +1270,19 @@
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
-      <div class="p-4 bg-slate-900 flex-1 overflow-auto flex items-center justify-center">
+      <div class="relative p-4 bg-slate-900 flex-1 overflow-auto flex items-center justify-center">
+        <button id="lightbox-prev-btn" onclick="window.ObraApp.stepGalleryLightbox(-1)"
+          class="hidden absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-800/90 hover:bg-amber-500 text-white hover:text-slate-950 shadow-lg transition-colors cursor-pointer"
+          title="Foto anterior">
+          <i data-lucide="chevron-left" class="w-5 h-5"></i>
+        </button>
         <img id="receipt-lightbox-img" src="" alt="Comprovante da Obra"
           class="max-h-[75vh] w-auto object-contain rounded-lg shadow-md" />
+        <button id="lightbox-next-btn" onclick="window.ObraApp.stepGalleryLightbox(1)"
+          class="hidden absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-800/90 hover:bg-amber-500 text-white hover:text-slate-950 shadow-lg transition-colors cursor-pointer"
+          title="Próxima foto">
+          <i data-lucide="chevron-right" class="w-5 h-5"></i>
+        </button>
       </div>
     </div>
   </div>

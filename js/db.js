@@ -620,6 +620,34 @@ window.ObraDB = {
     };
   },
 
+  mapPhotoToRow(p) {
+    return {
+      id: p.id,
+      date: p.date,
+      title: p.title || "Foto da Obra",
+      stage: p.stage || "Geral",
+      area: p.area || "Geral",
+      image_url: p.imageUrl || "",
+      storage_path: p.storagePath || "",
+      bucket: p.bucket || "galeria-obra",
+      notes: p.notes || "",
+      updated_at: new Date().toISOString()
+    };
+  },
+  mapRowToPhoto(r) {
+    return {
+      id: r.id,
+      date: r.date,
+      title: r.title || "Foto da Obra",
+      stage: r.stage || "Geral",
+      area: r.area || "Geral",
+      imageUrl: r.image_url || "",
+      storagePath: r.storage_path || "",
+      bucket: r.bucket || "galeria-obra",
+      notes: r.notes || ""
+    };
+  },
+
   // =========================================================================
   // SINCRONIZAÇÃO COMPLETA (PULL & PUSH) - REQUER SESSÃO AUTENTICADA
   // =========================================================================
@@ -631,12 +659,13 @@ window.ObraDB = {
     try {
       this.setStatus("SYNCING");
 
-      const [resBudgets, resPurchases, resEquipments, resLabor, resQuotations] = await Promise.all([
+      const [resBudgets, resPurchases, resEquipments, resLabor, resQuotations, resPhotos] = await Promise.all([
         this.client.from("obra_budgets").select("*"),
         this.client.from("obra_purchases").select("*").order("date", { ascending: false }),
         this.client.from("obra_equipments").select("*").order("start_date", { ascending: false }),
         this.client.from("obra_labor").select("*").order("date", { ascending: false }),
-        this.client.from("obra_quotations").select("*")
+        this.client.from("obra_quotations").select("*"),
+        this.client.from("obra_photos").select("*").order("date", { ascending: false }).then(r => r).catch(() => ({ data: null, error: null }))
       ]);
 
       const firstErr = resBudgets.error || resPurchases.error || resEquipments.error || resLabor.error || resQuotations.error;
@@ -674,6 +703,9 @@ window.ObraDB = {
         }
         if (resLabor.data) {
           window.ObraStore.state.labor = resLabor.data.map(r => this.mapRowToLabor(r));
+        }
+        if (resPhotos && !resPhotos.error && Array.isArray(resPhotos.data)) {
+          window.ObraStore.state.photos = resPhotos.data.map(r => this.mapRowToPhoto(r));
         }
         if (resQuotations.data && resQuotations.data.length > 0) {
           const metaRow = resQuotations.data.find(r => r.id === "__project_info__");
@@ -783,6 +815,9 @@ window.ObraDB = {
       if (st.labor && st.labor.length > 0) {
         ops.push(this.client.from("obra_labor").upsert(st.labor.map(l => this.mapLaborToRow(l))));
       }
+      if (st.photos && st.photos.length > 0) {
+        ops.push(this.client.from("obra_photos").upsert(st.photos.map(p => this.mapPhotoToRow(p))).then(r => r).catch(() => ({ error: null })));
+      }
       const quotationRows = (st.quotations || []).map(q => this.mapQuotationToRow(q));
       if (st.projectInfo) {
         quotationRows.push({
@@ -858,7 +893,69 @@ window.ObraDB = {
       .on("postgres_changes", { event: "*", schema: "public", table: "obra_purchases" }, () => this.pullFromCloud())
       .on("postgres_changes", { event: "*", schema: "public", table: "obra_equipments" }, () => this.pullFromCloud())
       .on("postgres_changes", { event: "*", schema: "public", table: "obra_labor" }, () => this.pullFromCloud())
+      .on("postgres_changes", { event: "*", schema: "public", table: "obra_photos" }, () => this.pullFromCloud())
       .subscribe();
+  },
+
+  // =========================================================================
+  // UPLOAD DE FOTOS DA GALERIA DA OBRA (SUPABASE STORAGE + FALLBACK SEGURO)
+  // =========================================================================
+  async uploadGalleryPhoto(file) {
+    if (!file) return { url: "", storagePath: "", bucket: "" };
+
+    // Compressão otimizada para Galeria HD (~150-250 KB por foto)
+    const compressedBlob = await this.compressImageFile(file, 1400, 0.82);
+
+    if (this.client && this.user && this.isConfigured()) {
+      const fileName = `foto-${Date.now()}-${Math.random().toString(36).substring(2, 7)}.jpg`;
+
+      // 1ª tentativa: bucket dedicado 'galeria-obra'
+      try {
+        const path1 = `fotos/${fileName}`;
+        const { error: err1 } = await this.client.storage
+          .from("galeria-obra")
+          .upload(path1, compressedBlob, { contentType: "image/jpeg", upsert: true });
+
+        if (!err1) {
+          const { data: pub1 } = this.client.storage.from("galeria-obra").getPublicUrl(path1);
+          if (pub1 && pub1.publicUrl) {
+            return { url: pub1.publicUrl, storagePath: path1, bucket: "galeria-obra" };
+          }
+        }
+      } catch (e) {
+        console.warn("Bucket 'galeria-obra' ainda não configurado, tentando fallback em 'comprovantes/galeria':", e);
+      }
+
+      // 2ª tentativa (fallback): pasta 'galeria/' dentro do bucket 'comprovantes' já existente
+      try {
+        const path2 = `galeria/${fileName}`;
+        const { error: err2 } = await this.client.storage
+          .from("comprovantes")
+          .upload(path2, compressedBlob, { contentType: "image/jpeg", upsert: true });
+
+        if (!err2) {
+          const { data: pub2 } = this.client.storage.from("comprovantes").getPublicUrl(path2);
+          if (pub2 && pub2.publicUrl) {
+            return { url: pub2.publicUrl, storagePath: path2, bucket: "comprovantes" };
+          }
+        }
+      } catch (e) {
+        console.warn("Fallback Storage indisponível, salvando imagem otimizada localmente:", e);
+      }
+    }
+
+    const dataUrl = await this.blobToDataURL(compressedBlob);
+    return { url: dataUrl, storagePath: "", bucket: "local" };
+  },
+
+  async deleteGalleryPhotoFromStorage(photo) {
+    if (!photo || !photo.storagePath || !photo.bucket || photo.bucket === "local") return;
+    if (!this.client || !this.user || !this.isConfigured()) return;
+    try {
+      await this.client.storage.from(photo.bucket).remove([photo.storagePath]);
+    } catch (e) {
+      console.warn("Não foi possível remover arquivo antigo do Storage:", e);
+    }
   },
 
   // =========================================================================
