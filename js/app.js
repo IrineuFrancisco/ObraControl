@@ -20,7 +20,7 @@ window.ObraApp = {
     purchases: { search: "", stage: "ALL", status: "ALL", category: "ALL", page: 1, perPage: 6 },
     equipments: { search: "", status: "ALL", page: 1, perPage: 6 },
     labor: { search: "", contractType: "ALL", status: "ALL", hasReceipt: "ALL", page: 1, perPage: 8 },
-    photos: { search: "", stage: "ALL", area: "ALL", sort: "DESC" }
+    photos: { search: "", stage: "ALL", area: "ALL", sort: "DESC", groupBy: "DATE" }
   },
   galleryModalList: [],
   galleryModalIndex: -1,
@@ -2947,7 +2947,7 @@ window.ObraApp = {
       return;
     }
 
-    grid.innerHTML = filtered.map(p => `
+    const renderPhotoCard = (p) => `
       <div class="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col group hover:shadow-md transition-all">
         <div onclick="window.ObraApp.openGalleryLightbox('${p.id}')" class="relative aspect-[4/3] bg-slate-100 overflow-hidden cursor-pointer">
           <img src="${p.imageUrl}" alt="${(p.title || "").replace(/"/g, "&quot;")}" loading="lazy"
@@ -2978,7 +2978,7 @@ window.ObraApp = {
             </button>
             <div class="inline-flex items-center gap-1">
               <button onclick="window.ObraApp.openPhotoUploadDrawer('${p.id}')"
-                class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer" title="Editar legenda/etapa">
+                class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer" title="Editar data/legenda/etapa">
                 <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
               </button>
               <button onclick="window.ObraApp.confirmDeletePhoto('${p.id}')"
@@ -2989,7 +2989,100 @@ window.ObraApp = {
           </div>
         </div>
       </div>
+    `;
+
+    const groupMode = f.groupBy || "DATE";
+    if (groupMode === "NONE") {
+      grid.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">${filtered.map(renderPhotoCard).join("")}</div>`;
+      return;
+    }
+
+    const monthNames = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+    const weekDays = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
+
+    const groups = new Map();
+    filtered.forEach(p => {
+      const rawDate = p.date || "Sem data";
+      const key = groupMode === "MONTH" && rawDate.length >= 7 ? rawDate.slice(0, 7) : rawDate;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(p);
+    });
+
+    const formatGroupTitle = (key) => {
+      if (key === "Sem data") return "Sem data definida";
+      if (groupMode === "MONTH") {
+        const [y, m] = key.split("-").map(Number);
+        return (monthNames[(m || 1) - 1] || key) + " de " + y;
+      }
+      const parts = key.split("-").map(Number);
+      if (parts.length === 3) {
+        const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+        const wd = weekDays[dt.getDay()] || "";
+        return `${fmtDate(key)} • ${wd}`;
+      }
+      return fmtDate(key);
+    };
+
+    grid.innerHTML = Array.from(groups.entries()).map(([key, items]) => `
+      <div class="space-y-3">
+        <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+          <div class="flex items-center gap-2">
+            <span class="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+              <i data-lucide="calendar-days" class="w-4 h-4"></i>
+            </span>
+            <h3 class="text-sm sm:text-base font-extrabold text-slate-900">${formatGroupTitle(key)}</h3>
+          </div>
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
+            ${items.length} ${items.length === 1 ? "foto" : "fotos"}
+          </span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          ${items.map(renderPhotoCard).join("")}
+        </div>
+      </div>
     `).join("");
+  },
+
+  async previewGalleryFilesWithMetadata(inputEl, previewContainerId) {
+    const box = document.getElementById(previewContainerId);
+    if (!box || !inputEl || !inputEl.files) return;
+    const files = Array.from(inputEl.files);
+    if (files.length === 0) {
+      box.innerHTML = "";
+      box.classList.add("hidden");
+      return;
+    }
+
+    box.classList.remove("hidden");
+    box.innerHTML = `<div class="text-[11px] font-bold text-slate-700 mb-1.5">${files.length} foto(s) selecionada(s) — lendo datas dos metadados...</div><div class="grid grid-cols-2 sm:grid-cols-3 gap-2" id="${previewContainerId}-grid"></div>`;
+    const grid = document.getElementById(`${previewContainerId}-grid`);
+    const fmtDate = window.ObraStore.formatDateBR;
+
+    for (let i = 0; i < Math.min(files.length, 9); i++) {
+      const file = files[i];
+      const meta = window.ObraDB && window.ObraDB.extractPhotoMetadataDate
+        ? await window.ObraDB.extractPhotoMetadataDate(file)
+        : null;
+
+      const badgeText = meta
+        ? `${fmtDate(meta.date)}${meta.time ? " " + meta.time : ""} • ${meta.source}`
+        : "Usar data manual";
+
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        if (!grid) return;
+        const wrap = document.createElement("div");
+        wrap.className = "relative aspect-[4/3] rounded-lg overflow-hidden border border-slate-200 bg-slate-100";
+        wrap.innerHTML = `
+          <img src="${ev.target.result}" class="w-full h-full object-cover" />
+          <span class="absolute bottom-1 inset-x-1 px-1.5 py-0.5 rounded bg-slate-950/80 text-white text-[9px] font-mono-num font-bold truncate text-center">
+            ${badgeText}
+          </span>
+        `;
+        grid.appendChild(wrap);
+      };
+      reader.readAsDataURL(file);
+    }
   },
 
   openPhotoUploadDrawer(id = null) {
@@ -3030,9 +3123,15 @@ window.ObraApp = {
             <label class="block text-xs font-extrabold uppercase text-blue-900">
               Selecionar Fotos (Câmera ou Galeria — aceita várias de uma vez) *
             </label>
-            <input type="file" id="form-gallery-files" accept="image/*" multiple required onchange="window.ObraApp.previewSelectedImages(this, 'preview-gallery-files')"
+            <input type="file" id="form-gallery-files" accept="image/*" multiple required onchange="window.ObraApp.previewGalleryFilesWithMetadata(this, 'preview-gallery-files')"
               class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer">
             <div id="preview-gallery-files" class="hidden pt-2"></div>
+            <label class="flex items-start gap-2 pt-1.5 cursor-pointer">
+              <input type="checkbox" name="useMetadataDate" value="1" checked class="mt-0.5 rounded border-slate-300 text-amber-500 focus:ring-amber-500">
+              <span class="text-[11px] text-slate-700 leading-snug">
+                <strong>Usar data original dos metadados (EXIF / WhatsApp / arquivo)</strong> de cada foto automaticamente.
+              </span>
+            </label>
             <p class="text-[11px] text-slate-600">
               As fotos são otimizadas automaticamente para HD (~200 KB) e enviadas ao <strong>Supabase Storage</strong>.
             </p>
@@ -3131,10 +3230,27 @@ window.ObraApp = {
     }
     if (prog) prog.classList.remove("hidden");
 
+    const useMetadataDate = fd.get("useMetadataDate") === "1";
+
     for (let i = 0; i < files.length; i++) {
       if (prog) {
-        prog.textContent = `Otimizando e enviando foto ${i + 1} de ${files.length} para o Supabase Storage...`;
+        prog.textContent = `Lendo metadados e enviando foto ${i + 1} de ${files.length} para o Supabase Storage...`;
       }
+
+      let photoDate = date;
+      let metaNoteSuffix = "";
+      if (useMetadataDate && window.ObraDB && window.ObraDB.extractPhotoMetadataDate) {
+        const meta = await window.ObraDB.extractPhotoMetadataDate(files[i]);
+        if (meta && meta.date) {
+          photoDate = meta.date;
+          if (meta.time) {
+            metaNoteSuffix = `Capturada às ${meta.time} (${meta.source})`;
+          } else if (meta.source) {
+            metaNoteSuffix = `Data via ${meta.source}`;
+          }
+        }
+      }
+
       const uploadRes = window.ObraDB
         ? await window.ObraDB.uploadGalleryPhoto(files[i])
         : { url: "", storagePath: "", bucket: "local" };
@@ -3143,16 +3259,18 @@ window.ObraApp = {
         ? (files.length > 1 ? `${baseTitle} (${i + 1}/${files.length})` : baseTitle)
         : `${stage} — ${area}`;
 
+      const finalNotes = [notes, metaNoteSuffix].filter(Boolean).join(" • ");
+
       if (uploadRes && uploadRes.url) {
         window.ObraStore.savePhoto({
-          date,
+          date: photoDate,
           title: autoTitle,
           stage,
           area,
           imageUrl: uploadRes.url,
           storagePath: uploadRes.storagePath || "",
           bucket: uploadRes.bucket || "galeria-obra",
-          notes
+          notes: finalNotes
         });
       }
     }

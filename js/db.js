@@ -975,6 +975,180 @@ window.ObraDB = {
   },
 
   // =========================================================================
+  // EXTRATOR DE DATA ORIGINAL DOS METADADOS DA FOTO (EXIF / NOME / ARQUIVO)
+  // =========================================================================
+  parseExifDateFromBuffer(arrayBuffer) {
+    try {
+      const view = new DataView(arrayBuffer);
+      if (view.byteLength < 12 || view.getUint16(0, false) !== 0xFFD8) return null; // não é JPEG
+
+      let offset = 2;
+      const maxLen = view.byteLength;
+      while (offset + 4 < maxLen) {
+        const marker = view.getUint16(offset, false);
+        offset += 2;
+        if (marker === 0xFFE1) { // APP1 (EXIF)
+          const segLen = view.getUint16(offset, false);
+          offset += 2;
+          // Verifica header "Exif\0\0"
+          if (offset + 6 > maxLen) return null;
+          const exifHeader =
+            String.fromCharCode(view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2), view.getUint8(offset + 3));
+          if (exifHeader !== "Exif") {
+            offset += segLen - 2;
+            continue;
+          }
+          const tiffStart = offset + 6;
+          if (tiffStart + 8 > maxLen) return null;
+          const littleEndian = view.getUint16(tiffStart, false) === 0x4949;
+          const firstIfdOffset = view.getUint32(tiffStart + 4, littleEndian);
+          const ifd0Start = tiffStart + firstIfdOffset;
+
+          const readAscii = (valOffset, count) => {
+            if (valOffset + count > maxLen || count <= 0 || count > 64) return "";
+            let out = "";
+            for (let i = 0; i < count; i++) {
+              const ch = view.getUint8(valOffset + i);
+              if (ch === 0) break;
+              out += String.fromCharCode(ch);
+            }
+            return out.trim();
+          };
+
+          const parseIfd = (dirStart) => {
+            const found = { dateTimeOriginal: "", dateTimeDigitized: "", dateTime: "", exifIfdPtr: 0 };
+            if (dirStart + 2 > maxLen) return found;
+            const entries = view.getUint16(dirStart, littleEndian);
+            for (let i = 0; i < entries; i++) {
+              const entryOffset = dirStart + 2 + i * 12;
+              if (entryOffset + 12 > maxLen) break;
+              const tag = view.getUint16(entryOffset, littleEndian);
+              const count = view.getUint32(entryOffset + 4, littleEndian);
+              const valueOffset = tiffStart + view.getUint32(entryOffset + 8, littleEndian);
+              if (tag === 0x8769) {
+                found.exifIfdPtr = view.getUint32(entryOffset + 8, littleEndian);
+              } else if (tag === 0x9003) {
+                found.dateTimeOriginal = readAscii(valueOffset, count);
+              } else if (tag === 0x9004) {
+                found.dateTimeDigitized = readAscii(valueOffset, count);
+              } else if (tag === 0x0132) {
+                found.dateTime = readAscii(valueOffset, count);
+              }
+            }
+            return found;
+          };
+
+          const ifd0 = parseIfd(ifd0Start);
+          let exifSub = { dateTimeOriginal: "", dateTimeDigitized: "", dateTime: "" };
+          if (ifd0.exifIfdPtr > 0) {
+            exifSub = parseIfd(tiffStart + ifd0.exifIfdPtr);
+          }
+
+          const rawDate = exifSub.dateTimeOriginal || exifSub.dateTimeDigitized || ifd0.dateTimeOriginal || ifd0.dateTime;
+          const m = rawDate && rawDate.match(/^(\d{4}):(\d{2}):(\d{2})(?:\s+(\d{2}):(\d{2}))?/);
+          if (m) {
+            const year = Number(m[1]);
+            const month = Number(m[2]);
+            const day = Number(m[3]);
+            if (year >= 2000 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+              return {
+                date: `${m[1]}-${m[2]}-${m[3]}`,
+                time: m[4] && m[5] ? `${m[4]}:${m[5]}` : "",
+                source: "EXIF"
+              };
+            }
+          }
+          return null;
+        } else if ((marker & 0xFF00) !== 0xFF00) {
+          break;
+        } else {
+          if (offset + 2 > maxLen) break;
+          const size = view.getUint16(offset, false);
+          if (size < 2) break;
+          offset += size;
+        }
+      }
+    } catch (_) {
+      // Ignora arquivos sem EXIF válido
+    }
+    return null;
+  },
+
+  extractDateFromFilename(fileName) {
+    if (!fileName) return null;
+    // Padrões comuns: IMG-20261125-WA0012.jpg, 20261125_143022.jpg, PXL_20261125_..., 2026-11-25...
+    const patterns = [
+      /(?:^|[^\d])(20\d{2})[-_]?([01]\d)[-_]?([0-3]\d)(?:[-_T\s]?([0-2]\d)([0-5]\d))?/,
+      /(?:^|[^\d])([0-3]\d)[-_]([01]\d)[-_](20\d{2})(?:$|[^\d])/
+    ];
+    let m = fileName.match(patterns[0]);
+    if (m) {
+      const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+      if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+        const isWA = /WA\d+/i.test(fileName);
+        return {
+          date: `${m[1]}-${m[2]}-${m[3]}`,
+          time: m[4] && m[5] ? `${m[4]}:${m[5]}` : "",
+          source: isWA ? "WhatsApp" : "Nome do arquivo"
+        };
+      }
+    }
+    m = fileName.match(patterns[1]);
+    if (m) {
+      const d = Number(m[1]), mo = Number(m[2]), y = Number(m[3]);
+      if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+        return {
+          date: `${m[3]}-${m[2]}-${m[1]}`,
+          time: "",
+          source: "Nome do arquivo"
+        };
+      }
+    }
+    return null;
+  },
+
+  async extractPhotoMetadataDate(file) {
+    if (!file) return null;
+    // 1. Tenta ler metadados EXIF do cabeçalho do JPEG (primeiros 128 KB)
+    try {
+      if (typeof file.slice === "function") {
+        const slice = file.slice(0, 131072);
+        const buf = typeof slice.arrayBuffer === "function"
+          ? await slice.arrayBuffer()
+          : await new Promise((res, rej) => {
+            const fr = new FileReader();
+            fr.onload = () => res(fr.result);
+            fr.onerror = rej;
+            fr.readAsArrayBuffer(slice);
+          });
+        const exifDate = this.parseExifDateFromBuffer(buf);
+        if (exifDate) return exifDate;
+      }
+    } catch (_) {
+      // Segue para fallback
+    }
+
+    // 2. Tenta extrair data do nome do arquivo (ex: IMG-20261125-WA0001.jpg)
+    const fromName = this.extractDateFromFilename(file.name || "");
+    if (fromName) return fromName;
+
+    // 3. Fallback: data de modificação do arquivo (file.lastModified)
+    if (file.lastModified && !isNaN(file.lastModified)) {
+      const dt = new Date(file.lastModified);
+      if (dt.getFullYear() >= 2000 && dt.getFullYear() <= 2100) {
+        const yy = dt.getFullYear();
+        const mm = String(dt.getMonth() + 1).padStart(2, "0");
+        const dd = String(dt.getDate()).padStart(2, "0");
+        const hh = String(dt.getHours()).padStart(2, "0");
+        const mi = String(dt.getMinutes()).padStart(2, "0");
+        return { date: `${yy}-${mm}-${dd}`, time: `${hh}:${mi}`, source: "Arquivo" };
+      }
+    }
+
+    return null;
+  },
+
+  // =========================================================================
   // UPLOAD DE FOTOS DA GALERIA DA OBRA (SUPABASE STORAGE + FALLBACK SEGURO)
   // =========================================================================
   async uploadGalleryPhoto(file) {
