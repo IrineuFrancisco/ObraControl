@@ -1352,14 +1352,25 @@
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
-      <div class="relative p-4 bg-slate-900 flex-1 overflow-auto flex items-center justify-center">
+      <div class="relative p-4 bg-slate-900 flex-1 overflow-auto flex items-center justify-center min-h-[260px]">
         <button id="lightbox-prev-btn" onclick="window.ObraApp.stepGalleryLightbox(-1)"
           class="hidden absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-800/90 hover:bg-amber-500 text-white hover:text-slate-950 shadow-lg transition-colors cursor-pointer"
           title="Foto anterior">
           <i data-lucide="chevron-left" class="w-5 h-5"></i>
         </button>
         <img id="receipt-lightbox-img" src="" alt="Comprovante da Obra"
+          onerror="window.ObraApp.handleLightboxImageError()"
           class="max-h-[75vh] w-auto object-contain rounded-lg shadow-md" />
+        <div id="receipt-lightbox-error" class="hidden max-w-md text-center space-y-3 p-6 rounded-2xl bg-slate-800/90 border border-slate-700 text-slate-200">
+          <div class="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mx-auto">
+            <i data-lucide="image-off" class="w-6 h-6"></i>
+          </div>
+          <h4 class="text-sm font-extrabold text-white">Imagem não encontrada na nuvem</h4>
+          <p id="receipt-lightbox-error-msg" class="text-xs text-slate-300 leading-relaxed">
+            Esta nota aponta para um arquivo local que não foi enviado ao Supabase Storage.
+          </p>
+          <div id="receipt-lightbox-reupload-wrap" class="pt-1"></div>
+        </div>
         <button id="lightbox-next-btn" onclick="window.ObraApp.stepGalleryLightbox(1)"
           class="hidden absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-800/90 hover:bg-amber-500 text-white hover:text-slate-950 shadow-lg transition-colors cursor-pointer"
           title="Próxima foto">

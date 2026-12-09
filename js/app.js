@@ -482,7 +482,7 @@ window.ObraApp = {
           </td>
           <td class="py-3 px-3 text-right whitespace-nowrap">
             ${p.receiptUrl ? `
-              <button onclick="window.ObraApp.openReceiptModal('${p.receiptUrl}', '${p.item.replace(/'/g, "\\'")}', '${p.supplier.replace(/'/g, "\\'")}')" class="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-2 py-1 rounded-lg transition-colors" title="Ver Nota / Orçamento">
+              <button onclick="window.ObraApp.openPurchaseReceipt('${p.id}')" class="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-2 py-1 rounded-lg transition-colors cursor-pointer" title="Ver Nota / Orçamento">
                 <i data-lucide="file-text" class="w-3.5 h-3.5"></i> Nota
               </button>
             ` : `<span class="text-xs text-slate-400">—</span>`}
@@ -876,7 +876,7 @@ window.ObraApp = {
               </td>
               <td class="py-3.5 px-4 text-center whitespace-nowrap">
                 ${p.receiptUrl ? `
-                  <button onclick="window.ObraApp.openReceiptModal('${p.receiptUrl}', '${p.item.replace(/'/g, "\\'")}', '${p.supplier.replace(/'/g, "\\'")}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition-colors">
+                  <button onclick="window.ObraApp.openPurchaseReceipt('${p.id}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition-colors cursor-pointer">
                     <i data-lucide="eye" class="w-3.5 h-3.5"></i> Ver Nota
                   </button>
                 ` : `<span class="text-xs text-slate-400">—</span>`}
@@ -1266,7 +1266,7 @@ window.ObraApp = {
               </td>
               <td class="py-3.5 px-4 text-center whitespace-nowrap">
                 ${hasReceipt ? `
-                  <button onclick="window.ObraApp.openReceiptModal('${l.receiptUrl}', 'Comprovante PIX • ${l.workerName.replace(/'/g, "\\'")}', 'Valor: ${fmt(l.totalPrice)} • ${l.role} (${l.stage})')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition-colors shadow-2xs" title="Visualizar foto do comprovante do PIX">
+                  <button onclick="window.ObraApp.openLaborReceipt('${l.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition-colors shadow-2xs cursor-pointer" title="Visualizar foto do comprovante do PIX">
                     <i data-lucide="file-check" class="w-3.5 h-3.5 text-emerald-600"></i> Ver PIX
                   </button>
                 ` : `
@@ -2676,7 +2676,7 @@ window.ObraApp = {
               <span class="text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
                 <i data-lucide="file-check" class="w-4 h-4 text-emerald-600"></i> Comprovante do PIX anexado
               </span>
-              <button type="button" onclick="window.ObraApp.openReceiptModal('${item.receiptUrl}', 'Comprovante PIX • ${item.workerName.replace(/'/g, "\\'")}', 'Valor: ${window.ObraStore.formatCurrency(item.totalPrice)}')" class="text-xs font-bold text-blue-600 hover:underline">
+              <button type="button" onclick="window.ObraApp.openLaborReceipt('${item.id}')" class="text-xs font-bold text-blue-600 hover:underline cursor-pointer">
                 Visualizar Anexo
               </button>
             </div>
@@ -3314,6 +3314,10 @@ window.ObraApp = {
     const nextBtn = document.getElementById("lightbox-next-btn");
 
     if (modal && img) {
+      const errBox = document.getElementById("receipt-lightbox-error");
+      if (errBox) errBox.classList.add("hidden");
+      img.classList.remove("hidden");
+      this.lightboxContext = { type: "gallery", id: p.id, url: p.imageUrl };
       img.src = p.imageUrl;
       if (title) title.textContent = `${p.title} (${this.galleryModalIndex + 1}/${this.galleryModalList.length})`;
       if (sub) sub.textContent = `${window.ObraStore.formatDateBR(p.date)} • ${p.stage} • ${p.area}${p.notes ? " — " + p.notes : ""}`;
@@ -3334,13 +3338,60 @@ window.ObraApp = {
   // =========================================================================
   // MODAL DE VISUALIZAÇÃO DE COMPROVANTES / NOTAS FISCAIS REAIS
   // =========================================================================
-  openReceiptModal(imageUrl, itemTitle, supplierName) {
+  lightboxContext: null,
+
+  openPurchaseReceipt(purchaseId) {
+    const p = (window.ObraStore.state.purchases || []).find(x => x.id === purchaseId);
+    if (!p || !p.receiptUrl) return;
+    this.lightboxContext = { type: "purchase", id: p.id, url: p.receiptUrl };
+    this.openReceiptModal(p.receiptUrl, p.item, p.supplier, this.lightboxContext);
+  },
+
+  openLaborReceipt(laborId) {
+    const l = (window.ObraStore.state.labor || []).find(x => x.id === laborId);
+    if (!l || !l.receiptUrl) return;
+    const fmt = window.ObraStore.formatCurrency;
+    this.lightboxContext = { type: "labor", id: l.id, url: l.receiptUrl };
+    this.openReceiptModal(l.receiptUrl, `Comprovante PIX • ${l.workerName}`, `Valor: ${fmt(l.totalPrice)} • ${l.role} (${l.stage})`, this.lightboxContext);
+  },
+
+  handleLightboxImageError() {
+    const img = document.getElementById("receipt-lightbox-img");
+    const errBox = document.getElementById("receipt-lightbox-error");
+    const errMsg = document.getElementById("receipt-lightbox-error-msg");
+    const reupWrap = document.getElementById("receipt-lightbox-reupload-wrap");
+    if (img) img.classList.add("hidden");
+    if (errBox) errBox.classList.remove("hidden");
+
+    const ctx = this.lightboxContext;
+    const isLocalPath = ctx && ctx.url && !/^https?:|^data:/i.test(ctx.url);
+    if (errMsg) {
+      errMsg.textContent = isLocalPath
+        ? `O arquivo "${ctx.url}" está salvo apenas como caminho local (ignorado pelo Git/Vercel) e ainda não foi enviado ao Supabase Storage.`
+        : "Não foi possível carregar esta imagem. Verifique sua conexão ou reenvie o comprovante.";
+    }
+    if (reupWrap) {
+      if (ctx && ctx.type === "purchase") {
+        reupWrap.innerHTML = `<button onclick="window.ObraApp.closeReceiptModal(); window.ObraApp.openPurchaseDrawer('${ctx.id}')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"><i data-lucide="upload-cloud" class="w-4 h-4"></i> Reanexar Nota para a Nuvem</button>`;
+      } else if (ctx && ctx.type === "labor") {
+        reupWrap.innerHTML = `<button onclick="window.ObraApp.closeReceiptModal(); window.ObraApp.openLaborDrawer('${ctx.id}')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"><i data-lucide="upload-cloud" class="w-4 h-4"></i> Reanexar Comprovante PIX</button>`;
+      } else {
+        reupWrap.innerHTML = "";
+      }
+    }
+    if (window.lucide) window.lucide.createIcons();
+  },
+
+  openReceiptModal(imageUrl, itemTitle, supplierName, ctx = null) {
     this.galleryModalList = [];
     this.galleryModalIndex = -1;
+    this.lightboxContext = ctx || { type: "generic", url: imageUrl };
     const prevBtn = document.getElementById("lightbox-prev-btn");
     const nextBtn = document.getElementById("lightbox-next-btn");
+    const errBox = document.getElementById("receipt-lightbox-error");
     if (prevBtn) prevBtn.classList.add("hidden");
     if (nextBtn) nextBtn.classList.add("hidden");
+    if (errBox) errBox.classList.add("hidden");
 
     const modal = document.getElementById("receipt-lightbox-modal");
     const img = document.getElementById("receipt-lightbox-img");
@@ -3348,6 +3399,7 @@ window.ObraApp = {
     const sub = document.getElementById("receipt-lightbox-sub");
 
     if (modal && img) {
+      img.classList.remove("hidden");
       img.src = imageUrl;
       if (title) title.textContent = itemTitle || "Comprovante / Orçamento";
       if (sub) sub.textContent = supplierName || "";
