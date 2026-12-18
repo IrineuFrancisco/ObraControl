@@ -202,6 +202,15 @@ window.ObraApp = {
     box.innerHTML = `<div class="text-[11px] font-bold text-slate-600 mb-1.5">${files.length} imagem(ns) selecionada(s) para envio:</div><div class="grid grid-cols-3 sm:grid-cols-4 gap-2" id="${previewContainerId}-grid"></div>`;
     const grid = document.getElementById(`${previewContainerId}-grid`);
     files.slice(0, 8).forEach(file => {
+      const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+      if (isPdf) {
+        const wrap = document.createElement("div");
+        wrap.className = "col-span-2 sm:col-span-3 flex items-center gap-2.5 p-2.5 rounded-xl border border-red-200 bg-red-50/70 text-red-900";
+        wrap.innerHTML = `<i data-lucide="file-text" class="w-5 h-5 text-red-600 shrink-0"></i><div class="min-w-0"><p class="text-xs font-bold truncate">${file.name}</p><p class="text-[10px] text-red-700">Documento PDF pronto para envio</p></div>`;
+        grid.appendChild(wrap);
+        if (window.lucide) window.lucide.createIcons();
+        return;
+      }
       const reader = new FileReader();
       reader.onload = (ev) => {
         if (!grid) return;
@@ -2317,8 +2326,8 @@ window.ObraApp = {
         </div>
 
         <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
-          <label class="block text-xs font-bold uppercase text-slate-700">Foto da Nota Fiscal / Orçamento (Câmera ou Arquivo)</label>
-          <input type="file" id="form-purch-file" accept="image/*" capture="environment" onchange="window.ObraApp.previewSelectedImages(this, 'preview-purch-file')" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+          <label class="block text-xs font-bold uppercase text-slate-700">Nota Fiscal / Orçamento (Foto ou PDF)</label>
+          <input type="file" id="form-purch-file" accept="image/*,application/pdf,.pdf" onchange="window.ObraApp.previewSelectedImages(this, 'preview-purch-file')" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
           <div id="preview-purch-file" class="hidden pt-2"></div>
           ${item.receiptUrl ? `<p class="text-[11px] text-emerald-700 font-medium">✓ Este lançamento já possui comprovante anexado (enviar outra foto irá substituí-lo).</p>` : `<p class="text-[11px] text-slate-500">Tire foto direto pelo celular no canteiro ou selecione da galeria.</p>`}
           <input type="hidden" name="receiptUrl" value="${item.receiptUrl || ""}">
@@ -2668,7 +2677,7 @@ window.ObraApp = {
             <span>Comprovante do PIX / Demonstrativo</span>
             <span class="text-[10px] text-slate-400 font-normal">Foto da tela ou recibo</span>
           </label>
-          <input type="file" id="form-labor-receipt-file" accept="image/*" capture="environment" onchange="window.ObraApp.previewSelectedImages(this, 'preview-labor-file')" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer">
+          <input type="file" id="form-labor-receipt-file" accept="image/*,application/pdf,.pdf" onchange="window.ObraApp.previewSelectedImages(this, 'preview-labor-file')" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer">
           <div id="preview-labor-file" class="hidden pt-2"></div>
           <input type="hidden" name="receiptUrl" value="${item.receiptUrl || ""}">
           ${item.receiptUrl ? `
@@ -3315,7 +3324,17 @@ window.ObraApp = {
 
     if (modal && img) {
       const errBox = document.getElementById("receipt-lightbox-error");
+      const pdf = document.getElementById("receipt-lightbox-pdf");
+      const openLink = document.getElementById("receipt-lightbox-open-link");
       if (errBox) errBox.classList.add("hidden");
+      if (pdf) {
+        pdf.classList.add("hidden");
+        pdf.src = "";
+      }
+      if (openLink) {
+        openLink.href = p.imageUrl;
+        openLink.classList.remove("hidden");
+      }
       img.classList.remove("hidden");
       this.lightboxContext = { type: "gallery", id: p.id, url: p.imageUrl };
       img.src = p.imageUrl;
@@ -3355,29 +3374,75 @@ window.ObraApp = {
     this.openReceiptModal(l.receiptUrl, `Comprovante PIX • ${l.workerName}`, `Valor: ${fmt(l.totalPrice)} • ${l.role} (${l.stage})`, this.lightboxContext);
   },
 
-  handleLightboxImageError() {
+  isPdfUrl(url) {
+    if (!url) return false;
+    const s = String(url).trim().toLowerCase();
+    return s.startsWith("data:application/pdf") || /\.pdf(\?.*)?$/i.test(s);
+  },
+
+  lightboxBlobUrl: null,
+
+  async handleLightboxImageError() {
     const img = document.getElementById("receipt-lightbox-img");
+    const pdf = document.getElementById("receipt-lightbox-pdf");
     const errBox = document.getElementById("receipt-lightbox-error");
     const errMsg = document.getElementById("receipt-lightbox-error-msg");
     const reupWrap = document.getElementById("receipt-lightbox-reupload-wrap");
-    if (img) img.classList.add("hidden");
-    if (errBox) errBox.classList.remove("hidden");
+    const openLink = document.getElementById("receipt-lightbox-open-link");
 
     const ctx = this.lightboxContext;
+
+    // Recuperação automática para PDFs antigos que foram enviados como ".jpg" no Supabase Storage:
+    // Verifica os primeiros bytes ("%PDF-") e renderiza como PDF real via Blob URL!
+    if (ctx && ctx.url && /^https?:/i.test(ctx.url) && !ctx._pdfProbed && pdf) {
+      ctx._pdfProbed = true;
+      try {
+        const resp = await fetch(ctx.url);
+        if (resp.ok) {
+          const buf = await resp.arrayBuffer();
+          const head = new Uint8Array(buf.slice(0, 5));
+          const isPdfBytes = head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46 && head[4] === 0x2D; // "%PDF-"
+          if (isPdfBytes) {
+            if (this.lightboxBlobUrl) URL.revokeObjectURL(this.lightboxBlobUrl);
+            const pdfBlob = new Blob([buf], { type: "application/pdf" });
+            this.lightboxBlobUrl = URL.createObjectURL(pdfBlob);
+            if (img) img.classList.add("hidden");
+            if (errBox) errBox.classList.add("hidden");
+            pdf.src = this.lightboxBlobUrl;
+            pdf.classList.remove("hidden");
+            if (openLink) {
+              openLink.href = this.lightboxBlobUrl;
+              openLink.classList.remove("hidden");
+            }
+            return;
+          }
+        }
+      } catch (_) {
+        // Segue para exibição da mensagem de erro amigável
+      }
+    }
+
+    if (img) img.classList.add("hidden");
+    if (pdf) pdf.classList.add("hidden");
+    if (errBox) errBox.classList.remove("hidden");
+
     const isLocalPath = ctx && ctx.url && !/^https?:|^data:/i.test(ctx.url);
     if (errMsg) {
       errMsg.textContent = isLocalPath
         ? `O arquivo "${ctx.url}" está salvo apenas como caminho local (ignorado pelo Git/Vercel) e ainda não foi enviado ao Supabase Storage.`
-        : "Não foi possível carregar esta imagem. Verifique sua conexão ou reenvie o comprovante.";
+        : "Não foi possível exibir este arquivo. Você pode tentar abrir em nova aba ou reanexar o comprovante.";
     }
     if (reupWrap) {
-      if (ctx && ctx.type === "purchase") {
-        reupWrap.innerHTML = `<button onclick="window.ObraApp.closeReceiptModal(); window.ObraApp.openPurchaseDrawer('${ctx.id}')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"><i data-lucide="upload-cloud" class="w-4 h-4"></i> Reanexar Nota para a Nuvem</button>`;
-      } else if (ctx && ctx.type === "labor") {
-        reupWrap.innerHTML = `<button onclick="window.ObraApp.closeReceiptModal(); window.ObraApp.openLaborDrawer('${ctx.id}')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"><i data-lucide="upload-cloud" class="w-4 h-4"></i> Reanexar Comprovante PIX</button>`;
-      } else {
-        reupWrap.innerHTML = "";
+      const btns = [];
+      if (ctx && ctx.url && /^https?:|^data:/i.test(ctx.url)) {
+        btns.push(`<a href="${ctx.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white"><i data-lucide="external-link" class="w-4 h-4"></i> Abrir / Baixar Arquivo</a>`);
       }
+      if (ctx && ctx.type === "purchase") {
+        btns.push(`<button onclick="window.ObraApp.closeReceiptModal(); window.ObraApp.openPurchaseDrawer('${ctx.id}')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"><i data-lucide="upload-cloud" class="w-4 h-4"></i> Reanexar Nota (Foto ou PDF)</button>`);
+      } else if (ctx && ctx.type === "labor") {
+        btns.push(`<button onclick="window.ObraApp.closeReceiptModal(); window.ObraApp.openLaborDrawer('${ctx.id}')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"><i data-lucide="upload-cloud" class="w-4 h-4"></i> Reanexar Comprovante PIX</button>`);
+      }
+      reupWrap.innerHTML = btns.join("");
     }
     if (window.lucide) window.lucide.createIcons();
   },
@@ -3389,28 +3454,61 @@ window.ObraApp = {
     const prevBtn = document.getElementById("lightbox-prev-btn");
     const nextBtn = document.getElementById("lightbox-next-btn");
     const errBox = document.getElementById("receipt-lightbox-error");
+    const openLink = document.getElementById("receipt-lightbox-open-link");
     if (prevBtn) prevBtn.classList.add("hidden");
     if (nextBtn) nextBtn.classList.add("hidden");
     if (errBox) errBox.classList.add("hidden");
 
     const modal = document.getElementById("receipt-lightbox-modal");
     const img = document.getElementById("receipt-lightbox-img");
+    const pdf = document.getElementById("receipt-lightbox-pdf");
     const title = document.getElementById("receipt-lightbox-title");
     const sub = document.getElementById("receipt-lightbox-sub");
 
+    if (openLink) {
+      if (imageUrl) {
+        openLink.href = imageUrl;
+        openLink.classList.remove("hidden");
+      } else {
+        openLink.classList.add("hidden");
+      }
+    }
+
     if (modal && img) {
-      img.classList.remove("hidden");
-      img.src = imageUrl;
-      if (title) title.textContent = itemTitle || "Comprovante / Orçamento";
+      const isPdf = this.isPdfUrl(imageUrl);
+      if (isPdf && pdf) {
+        img.classList.add("hidden");
+        img.removeAttribute("src");
+        pdf.classList.remove("hidden");
+        pdf.src = imageUrl;
+      } else {
+        if (pdf) {
+          pdf.classList.add("hidden");
+          pdf.src = "";
+        }
+        img.classList.remove("hidden");
+        img.src = imageUrl;
+      }
+      if (title) title.textContent = itemTitle || (isPdf ? "Nota Fiscal (PDF)" : "Comprovante / Orçamento");
       if (sub) sub.textContent = supplierName || "";
       modal.classList.remove("hidden");
+      if (window.lucide) window.lucide.createIcons();
     }
   },
 
   closeReceiptModal() {
     this.galleryModalList = [];
     this.galleryModalIndex = -1;
+    if (this.lightboxBlobUrl) {
+      URL.revokeObjectURL(this.lightboxBlobUrl);
+      this.lightboxBlobUrl = null;
+    }
     const modal = document.getElementById("receipt-lightbox-modal");
+    const pdf = document.getElementById("receipt-lightbox-pdf");
+    if (pdf) {
+      pdf.src = "";
+      pdf.classList.add("hidden");
+    }
     if (modal) modal.classList.add("hidden");
   },
 

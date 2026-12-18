@@ -1341,18 +1341,24 @@
   <!-- ===================================================================== -->
   <div id="receipt-lightbox-modal"
     class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs no-print">
-    <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+    <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
-        <div>
-          <h3 id="receipt-lightbox-title" class="text-sm sm:text-base font-bold text-slate-900">Comprovante</h3>
-          <p id="receipt-lightbox-sub" class="text-xs text-slate-500"></p>
+        <div class="min-w-0">
+          <h3 id="receipt-lightbox-title" class="text-sm sm:text-base font-bold text-slate-900 truncate">Comprovante</h3>
+          <p id="receipt-lightbox-sub" class="text-xs text-slate-500 truncate"></p>
         </div>
-        <button onclick="window.ObraApp.closeReceiptModal()"
-          class="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100">
-          <i data-lucide="x" class="w-5 h-5"></i>
-        </button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <a id="receipt-lightbox-open-link" href="#" target="_blank" rel="noopener noreferrer"
+            class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition-colors">
+            <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Abrir / Baixar
+          </a>
+          <button onclick="window.ObraApp.closeReceiptModal()"
+            class="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
       </div>
-      <div class="relative p-4 bg-slate-900 flex-1 overflow-auto flex items-center justify-center min-h-[260px]">
+      <div class="relative p-4 bg-slate-900 flex-1 overflow-auto flex items-center justify-center min-h-[280px]">
         <button id="lightbox-prev-btn" onclick="window.ObraApp.stepGalleryLightbox(-1)"
           class="hidden absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-800/90 hover:bg-amber-500 text-white hover:text-slate-950 shadow-lg transition-colors cursor-pointer"
           title="Foto anterior">
@@ -1361,15 +1367,17 @@
         <img id="receipt-lightbox-img" src="" alt="Comprovante da Obra"
           onerror="window.ObraApp.handleLightboxImageError()"
           class="max-h-[75vh] w-auto object-contain rounded-lg shadow-md" />
+        <iframe id="receipt-lightbox-pdf" src="" title="Visualizador de PDF"
+          class="hidden w-full h-[75vh] bg-white rounded-lg shadow-md border-0"></iframe>
         <div id="receipt-lightbox-error" class="hidden max-w-md text-center space-y-3 p-6 rounded-2xl bg-slate-800/90 border border-slate-700 text-slate-200">
           <div class="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mx-auto">
             <i data-lucide="image-off" class="w-6 h-6"></i>
           </div>
-          <h4 class="text-sm font-extrabold text-white">Imagem não encontrada na nuvem</h4>
+          <h4 class="text-sm font-extrabold text-white">Arquivo não exibido como imagem</h4>
           <p id="receipt-lightbox-error-msg" class="text-xs text-slate-300 leading-relaxed">
-            Esta nota aponta para um arquivo local que não foi enviado ao Supabase Storage.
+            Esta nota pode ser um arquivo local antigo ou um PDF enviado antes da atualização.
           </p>
-          <div id="receipt-lightbox-reupload-wrap" class="pt-1"></div>
+          <div id="receipt-lightbox-reupload-wrap" class="pt-1 flex flex-wrap items-center justify-center gap-2"></div>
         </div>
         <button id="lightbox-next-btn" onclick="window.ObraApp.stepGalleryLightbox(1)"
           class="hidden absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-800/90 hover:bg-amber-500 text-white hover:text-slate-950 shadow-lg transition-colors cursor-pointer"

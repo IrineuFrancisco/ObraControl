@@ -1210,20 +1210,22 @@ window.ObraDB = {
   },
 
   // =========================================================================
-  // UPLOAD DE FOTOS DE COMPROVANTES (SUPABASE STORAGE AUTENTICADO + FALLBACK)
+  // UPLOAD DE FOTOS E PDFs DE COMPROVANTES (SUPABASE STORAGE + FALLBACK)
   // =========================================================================
   async processAndUploadReceipt(file) {
     if (!file) return "";
 
-    const compressedBlob = await this.compressImageFile(file, 1100, 0.78);
+    const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+    const payloadBlob = isPdf ? file : await this.compressImageFile(file, 1100, 0.78);
+    const ext = isPdf ? "pdf" : "jpg";
+    const contentType = isPdf ? "application/pdf" : "image/jpeg";
 
     if (this.client && this.user && this.isConfigured()) {
       try {
-        const ext = "jpg";
         const fileName = `nota-${Date.now()}-${Math.random().toString(36).substring(2, 7)}.${ext}`;
         const { error: uploadErr } = await this.client.storage
           .from("comprovantes")
-          .upload(fileName, compressedBlob, { contentType: "image/jpeg", upsert: true });
+          .upload(fileName, payloadBlob, { contentType, upsert: true });
 
         if (!uploadErr) {
           const { data: pubData } = this.client.storage.from("comprovantes").getPublicUrl(fileName);
@@ -1232,11 +1234,11 @@ window.ObraDB = {
           }
         }
       } catch (e) {
-        console.warn("Bucket 'comprovantes' indisponível, salvando imagem otimizada direto no registro:", e);
+        console.warn("Bucket 'comprovantes' indisponível, salvando arquivo otimizado direto no registro:", e);
       }
     }
 
-    return await this.blobToDataURL(compressedBlob);
+    return await this.blobToDataURL(payloadBlob);
   },
 
   compressImageFile(file, maxDimension = 1100, quality = 0.78) {
